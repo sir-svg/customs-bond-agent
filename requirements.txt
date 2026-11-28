@@ -1,0 +1,6 @@
+PyMuPDF==1.28.2
+pypdf==6.21.4
+rapidocr-onnxruntime==1.4.4
+Pillow==12.3.0
+numpy==2.2.6
+onnxruntime==1.23.2

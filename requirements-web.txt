@@ -1,0 +1,4 @@
+pypdf>=6.2,<7
+PyMuPDF>=1.26,<2
+Pillow>=11,<13
+gunicorn>=23,<27

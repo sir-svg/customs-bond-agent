@@ -1,0 +1,63 @@
+import io
+import json
+import unittest
+
+from pypdf import PdfReader
+
+from web import app
+
+
+def call(path='/', method='GET'):
+    result = {}
+
+    def start(status, headers):
+        result.update(status=status, headers=dict(headers))
+
+    result['body'] = b''.join(app({'REQUEST_METHOD': method, 'PATH_INFO': path}, start))
+    return result
+
+
+class WebDemoTests(unittest.TestCase):
+    def test_page_assets_and_health(self):
+        html = call()
+        self.assertEqual(html['status'], '200 OK')
+        self.assertIn('运行虚构示例'.encode(), html['body'])
+        self.assertNotIn(b'type="file"', html['body'])
+        for endpoint in ('/style.css', '/app.js', '/healthz'):
+            self.assertEqual(call(endpoint)['status'], '200 OK')
+        self.assertIn('self', html['headers']['Content-Security-Policy'])
+
+    def test_no_upload_or_arbitrary_file_access(self):
+        self.assertEqual(call('/api/demo', 'POST')['status'], '405 Method Not Allowed')
+        self.assertEqual(call('/download/../main.py')['status'], '404 Not Found')
+        self.assertEqual(call('/healthz', 'HEAD')['body'], b'')
+
+    def test_demo_outputs_are_consistent_and_editable(self):
+        payload = json.loads(call('/api/demo')['body'])
+        self.assertTrue(payload['example_only'])
+        self.assertEqual(payload['documents'], 3)
+        self.assertEqual(payload['filled'], 21)
+        self.assertEqual(payload['filled'] + payload['empty'], 166)
+        form = call('/download/form.pdf')
+        self.assertEqual(form['headers']['Content-Type'], 'application/pdf')
+        self.assertIn('attachment;', form['headers']['Content-Disposition'])
+        pdf = PdfReader(io.BytesIO(form['body']))
+        self.assertEqual(len(pdf.pages), 11)
+        fields = pdf.get_fields()
+        self.assertEqual(len(fields), 166)
+        self.assertEqual(fields['b001']['/V'], 'Example Harbor Demo LLC')
+        for fid in ('b013', 'c006', 'j010', 'j013'):
+            self.assertFalse(fields[fid].get('/V'))
+        filled = json.loads(call('/download/filled.json')['body'])
+        empty = json.loads(call('/download/empty.json')['body'])
+        filled_ids = {item['field_id'] for item in filled}
+        empty_ids = {item['field_id'] for item in empty}
+        self.assertEqual(filled_ids, {key for key, val in fields.items() if val.get('/V')})
+        self.assertEqual(empty_ids, set(fields) - filled_ids)
+        self.assertTrue(all(item['source'] for item in filled))
+        profile = json.loads(call('/download/company_profile.json')['body'])
+        self.assertEqual(set(profile), {'company', 'person', 'contact', 'documents'})
+
+
+if __name__ == '__main__':
+    unittest.main()

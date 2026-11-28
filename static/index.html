@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="用虚构资料体验 Customs Bond 申请表的识别、入档和自动填写。">
+  <title>Customs Bond Agent · 填表演示</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top"><span class="mark" aria-hidden="true">CB</span><span>Customs Bond Agent</span><span class="tag">公开演示</span></header>
+  <main>
+    <section class="hero" aria-labelledby="heading">
+      <p class="eyebrow">资料识别 / 入档 / 填表</p>
+      <h1 id="heading">从客户资料到<br>可编辑的申请草稿</h1>
+      <p class="intro">体验一份虚构资料如何变成可追溯的公司档案和 PDF。找到依据就填；没有依据就留空。</p>
+      <div class="actions"><button type="button" id="run">运行虚构示例 <span aria-hidden="true">→</span></button><p id="status" role="status" aria-live="polite">无需注册，不接收上传</p></div>
+    </section>
+    <aside class="note"><strong>仅供展示</strong><span>所有示例资料和表单均为虚构。请不要在公开网站上处理真实税号、证件或申请资料。</span></aside>
+    <section class="result" id="result" aria-labelledby="result-heading" hidden>
+      <div class="section-head"><div><p class="eyebrow">运行结果</p><h2 id="result-heading">填写记录</h2></div><a class="download" href="/download/form.pdf" download>下载示例 PDF ↓</a></div>
+      <div class="stats" id="stats" aria-label="结果统计"></div>
+      <ul class="files" aria-label="下载报告">
+        <li><a href="/download/filled.json" download>已填报告 ↓</a></li>
+        <li><a href="/download/empty.json" download>留空原因 ↓</a></li>
+        <li><a href="/download/company_profile.json" download>公司档案 ↓</a></li>
+      </ul>
+      <div class="table-wrap"><table><caption>已填写的字段及其来源</caption><thead><tr><th scope="col">字段</th><th scope="col">填写值</th><th scope="col">来源</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+  </main>
+  <footer>Customs Bond Agent · 自动生成草稿，不代签、不提交</footer>
+</body>
+</html>
