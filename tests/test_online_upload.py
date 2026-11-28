@@ -92,6 +92,12 @@ class OnlineUploadTests(unittest.TestCase):
         self.assertEqual(self.call('/api/test-logout','POST')['status'],'200 OK')
         self.assertEqual(self.call('/api/analyze','POST',parts=self.zip_parts(('case.pdf',self.new_format())))['status'],'401 Unauthorized')
 
+    def test_sensitive_filename_is_blocked_before_any_document_read_or_ocr(self):
+        self.login()
+        with patch('local_upload.LocalReader.read',side_effect=AssertionError('must not parse identity file')) as reader:
+            answer=self.call('/api/analyze','POST',parts=self.zip_parts(('profile.pdf',self.new_format()),('passport.jpg',b'not a real identity document')))
+        self.assertEqual(answer['status'],'400 Bad Request');self.assertIn('本机',json.loads(answer['body'])['error']);reader.assert_not_called()
+
     def test_conflicting_values_are_not_written(self):
         self.login()
         ans=self.call('/api/analyze','POST',parts=self.zip_parts(('one.pdf',self.new_format()),('two.pdf',self.new_format('Different Example LLC'))))

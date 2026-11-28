@@ -20,7 +20,7 @@ import pymupdf as fitz
 from PIL import Image
 from pypdf import PdfReader
 
-from main import (Archive, Document, LocalReader, SUPPORTED, build_archive, clean_log,
+from main import (Archive, Document, LocalReader, SUPPORTED, build_archive, classify, clean_log,
                   ignore, load_mapping, make_pdf, report_value, safe_zip_name, validate_template)
 from fixed_template import read_template, TEMPLATE_LABEL
 
@@ -286,6 +286,14 @@ def reject_sensitive_online(documents):
             raise UploadError('检测到可能的完整税号，请在本机处理或先脱敏。')
 
 
+def reject_sensitive_filenames(items):
+    """Fail before opening images or invoking OCR when a filename indicates identity records."""
+    for name,_ in items:
+        filename=PurePosixPath(name).name
+        if classify(filename) in ('ssn_record','passport','driver_license','portrait') or re.search(r'身份证|身份信息|证件|密码|social[ _-]*security|passport|password|id[ _-]*card',filename,re.I):
+            raise UploadError('ZIP 中包含可能的证件或敏感身份资料。请不要上传到 Render，请使用本机网页处理。')
+
+
 def analyze(uploads, role, cloud_test=False):
     mapping = load_mapping(ROOT / 'field_mapping.json')
     template = read_template()
@@ -301,7 +309,13 @@ def analyze(uploads, role, cloud_test=False):
         reader = LocalReader()
     warnings=[]
     items=[]
-    for name,data in expand_files(uploads,cloud_test):
+    expanded=expand_files(uploads,cloud_test)
+    if cloud_test:
+        reject_sensitive_filenames(expanded)
+        # Text/ordinary PDF inputs are checked before image OCR, avoiding expensive
+        # recognition when a test packet is already known to contain sensitive data.
+        expanded.sort(key=lambda item: 0 if PurePosixPath(item[0]).suffix.lower() in ('.txt','.pdf') else 1)
+    for name,data in expanded:
         kind=form_type(data,mapping) if name.lower().endswith('.pdf') else None
         if kind=='blank':
             warnings.append('压缩包内的空白申请表已忽略；系统始终使用内置原版模板。')
@@ -314,7 +328,10 @@ def analyze(uploads, role, cloud_test=False):
         if not reasonable_document(name, data, cloud_test):
             documents.append(Document(name, 'unreadable_or_too_large', status='failed', error='invalid_or_oversize'))
             continue
-        documents.append(reader.read(name, data, None))
+        doc=reader.read(name,data,None)
+        if cloud_test:
+            reject_sensitive_online([doc])
+        documents.append(doc)
     if not any(d.status == 'success' for d in documents):
         raise UploadError('没有可读取的资料，请检查文件格式或文件是否完整。')
     if cloud_test:

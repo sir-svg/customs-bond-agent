@@ -268,7 +268,7 @@ def app(environ, start_response):
         return respond('405 Method Not Allowed', 'text/plain; charset=utf-8', b'Public demo is read-only.', [('Allow', 'GET, HEAD')])
     if route == '/healthz':
         return respond('200 OK', 'text/plain; charset=utf-8', b'ok\n')
-    files = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'), '/app.js': ('app.js', 'text/javascript')}
+    files = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'), '/app.js': ('app.js', 'text/javascript'), '/upload_checks.js':('upload_checks.js','text/javascript')}
     if route in files:
         filename, mime = files[route]
         return respond('200 OK', mime + '; charset=utf-8', (STATIC / filename).read_bytes())

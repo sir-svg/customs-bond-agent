@@ -88,7 +88,7 @@ button.addEventListener('click', async () => {
   try {
     const response = await fetch('/api/demo', { cache: 'no-store' });
     if (!response.ok) throw new Error('demo unavailable');
-    const data = await response.json();
+    const data = await readServiceJson(response);
     show(data);
     status.textContent = `处理完成 · ${data.pages} 页可编辑示例 PDF · OCR 图片识别成功`;
   } catch {
@@ -101,13 +101,15 @@ button.addEventListener('click', async () => {
 async function initLocal() {
   try {
     const res = await fetch('/api/capabilities', {cache:'no-store'});
-    const caps = await res.json();
+    const caps = await readServiceJson(res);
     if(caps.cloud_test_upload){
       mode='cloud';
       document.getElementById('setup-panel').hidden=true;
       document.getElementById('mode-tag').textContent='在线测试上传';
       document.getElementById('intro').textContent='上传客户资料 ZIP，自动 OCR、提取信息、生成档案与原版可编辑 PDF。';
-      document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请使用本机网页。'));
+      const privacyText=node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请先启动本机程序，再 ');
+      const localLink=node('a','打开本机上传网页');localLink.href='http://127.0.0.1:8000/';privacyText.append(localLink,'。');
+      document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),privacyText);
       document.getElementById('upload-shortcut').hidden=false;
       document.getElementById('upload-mode').textContent='服务器自动分析';
       document.getElementById('upload-heading').textContent='上传测试资料 ZIP';
@@ -150,7 +152,7 @@ document.getElementById('login-form').addEventListener('submit', async event=>{
   loginButton.disabled=true; loginStatus.textContent='正在验证…';
   try{
     const res=await fetch('/api/test-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:input.value}),cache:'no-store'});
-    input.value=''; const data=await res.json(); if(!res.ok)throw Error(data.error||'登录失败');
+    input.value=''; const data=await readServiceJson(res); if(!res.ok)throw Error(data.error||'登录失败');
     loginStatus.textContent=''; showCloudLogin(false);
   }catch(error){loginStatus.textContent=error.message||'登录失败。';}
   finally{loginButton.disabled=false;}
@@ -159,7 +161,7 @@ document.getElementById('login-form').addEventListener('submit', async event=>{
 documentsInput.addEventListener('change', () => {
   const files = [...documentsInput.files];
   const bytes = files.reduce((total, f) => total + f.size, 0);
-  document.getElementById('selected-files').textContent = `${files.length} 份资料，合计 ${(bytes / 1048576).toFixed(1)} MB。请确认文件所含信息允许本机分析。`;
+  document.getElementById('selected-files').textContent = `${files.length} 份资料，合计 ${(bytes / 1048576).toFixed(1)} MB。${mode==='cloud'?'线上文件将发往 Render，请先彻底脱敏。':'真实资料仅在本机分析。'}`;
 });
 
 form.addEventListener('submit', async event => {
@@ -171,21 +173,25 @@ form.addEventListener('submit', async event => {
   if (files[0].size > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
-  const data = new FormData();
-  for (const file of files) data.append('documents', file);
-  data.append('role',document.getElementById('role').value);
   analyzeButton.disabled = button.disabled = true;
   result.hidden = true;
-  uploadStatus.textContent = `正在${mode==='cloud'?'服务器':'本机'}识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…`;
   try {
+    if(mode==='cloud'){
+      uploadStatus.textContent='正在本机检查 ZIP 文件目录，尚未上传…';
+      await checkTestZip(files[0]);
+    }
+    const data = new FormData();
+    for (const file of files) data.append('documents', file);
+    data.append('role',document.getElementById('role').value);
+    uploadStatus.textContent = `正在${mode==='cloud'?'服务器':'本机'}识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…`;
     const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':'test-only'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
     if(mode==='cloud'&&response.status===401){showCloudLogin(true);document.getElementById('login-status').textContent='会话已到期，请重新登录。';throw Error('请重新登录。');}
-    const info = await response.json();
+    const info = await readServiceJson(response);
     if (!response.ok) throw new Error(info.error || '分析失败，请重试。');
     show(info);
     uploadStatus.textContent = `分析完成 · ${info.successful}/${info.documents} 份资料 · ${info.elapsed_seconds} 秒。请下载需要保留的结果。`;
     result.scrollIntoView({behavior:'smooth',block:'start'});
-  } catch(error) {uploadStatus.textContent = error.message || '本机服务不可用，请重新打开。';}
+  } catch(error) {uploadStatus.textContent = error instanceof TypeError?'网络连接中断或服务暂不可用，请检查服务状态；真实资料请使用本机版本。':error.message || '服务不可用，请重新打开。';}
   finally {analyzeButton.disabled = button.disabled = false;}
 });
 

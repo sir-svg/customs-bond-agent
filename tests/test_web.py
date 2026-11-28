@@ -28,6 +28,7 @@ class WebDemoTests(unittest.TestCase):
         self.assertIsNone(caps['token'])
         for endpoint in ('/style.css', '/app.js', '/healthz'):
             self.assertEqual(call(endpoint)['status'], '200 OK')
+        self.assertEqual(call('/upload_checks.js')['status'],'200 OK')
         self.assertIn('self', html['headers']['Content-Security-Policy'])
 
     def test_no_upload_or_arbitrary_file_access(self):
