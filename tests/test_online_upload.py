@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from pypdf import PdfReader
 
 import web
-from cloud_access import ACCESS, COOKIE
+from cloud_access import ACCESS, COOKIE, cloud_config
 from test_local_upload import multipart
 
 
@@ -85,6 +85,19 @@ class OnlineUploadTests(unittest.TestCase):
         self.login()
         ans=self.call('/api/analyze','POST',parts=[('documents','one.pdf',self.new_format()),('documents','two.pdf',self.new_format('Different Example LLC'))])
         self.assertEqual(ans['status'],'200 OK');info=json.loads(ans['body']);self.assertTrue(any(x['field_id']=='b001' and '冲突' in x['reason'] for x in info['missing']))
+
+    def test_render_proxy_host_and_missing_secret_are_handled_explicitly(self):
+        with patch.dict(os.environ,{'BOND_TEST_UPLOAD_ORIGIN':'https://example-agent.onrender.com'}):
+            self.assertEqual(cloud_config(),('https://example-agent.onrender.com','ready'))
+            self.assertTrue(json.loads(self.call('/api/capabilities')['body'])['cloud_test_upload'])
+            # A reverse proxy's internal Host never controls trusted origin.
+            response={}
+            def start(status,headers):response['status']=status
+            payload=b''.join(web.app({'REQUEST_METHOD':'GET','PATH_INFO':'/api/capabilities','HTTP_HOST':'internal-proxy'},start))
+            self.assertTrue(json.loads(payload)['cloud_test_upload'])
+        with patch.dict(os.environ,{'BOND_TEST_UPLOAD_PASSWORD':''}):
+            status=json.loads(self.call('/api/capabilities')['body'])
+            self.assertFalse(status['cloud_test_upload']);self.assertEqual(status['cloud_config_status'],'password_missing')
 
 
 if __name__=='__main__':unittest.main()

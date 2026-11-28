@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+import re
 from http.cookies import SimpleCookie
 from threading import RLock
 
@@ -14,12 +15,31 @@ COOKIE = '__Host-bond-test'
 AGE = 20 * 60
 
 
-def configured_origin(environ):
-    host = os.environ.get('RENDER_EXTERNAL_HOSTNAME','')
+DEFAULT_ORIGIN = 'https://customs-bond-agent.onrender.com'
+
+
+def cloud_config():
+    """Return a fixed trusted origin and a non-secret setup status.
+
+    Render may forward an internal Host header. Never use the incoming Host to
+    derive the trusted origin or silently hide the upload UI because of it.
+    """
     password = os.environ.get('BOND_TEST_UPLOAD_PASSWORD','')
-    if len(password)<16 or not host.endswith('.onrender.com') or environ.get('HTTP_HOST') != host:
-        return None
-    return 'https://'+host
+    if not password:
+        return None,'password_missing'
+    if len(password)<16:
+        return None,'password_too_short'
+    explicit = os.environ.get('BOND_TEST_UPLOAD_ORIGIN','').strip().rstrip('/')
+    render_url = os.environ.get('RENDER_EXTERNAL_URL','').strip().rstrip('/')
+    hostname = os.environ.get('RENDER_EXTERNAL_HOSTNAME','').strip()
+    origin = explicit or render_url or ('https://'+hostname if hostname else DEFAULT_ORIGIN)
+    if not re.fullmatch(r'https://[a-zA-Z0-9-]+\.onrender\.com',origin):
+        return None,'origin_invalid'
+    return origin,'ready'
+
+
+def configured_origin(environ):
+    return cloud_config()[0]
 
 
 def valid_origin(environ, origin):

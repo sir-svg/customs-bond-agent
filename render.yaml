@@ -15,3 +15,5 @@ services:
         value: '1'
       - key: BOND_TEST_UPLOAD_PASSWORD
         generateValue: true
+      - key: BOND_TEST_UPLOAD_ORIGIN
+        value: https://customs-bond-agent.onrender.com

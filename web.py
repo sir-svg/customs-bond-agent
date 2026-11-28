@@ -188,11 +188,11 @@ def app(environ, start_response):
     host = environ.get('HTTP_HOST', '')
     if LOCAL_UPLOAD and host not in (f'127.0.0.1:{os.environ.get("PORT", "8000")}', f'localhost:{os.environ.get("PORT", "8000")}'):
         return respond('403 Forbidden', 'text/plain; charset=utf-8', b'Local access only.')
-    from cloud_access import ACCESS, configured_origin, valid_origin, session_cookie
-    online_origin = configured_origin(environ) if not LOCAL_UPLOAD else None
+    from cloud_access import ACCESS, cloud_config, valid_origin, session_cookie
+    online_origin, cloud_status = cloud_config() if not LOCAL_UPLOAD else (None,'local')
     online_session = ACCESS.authorized(environ) if online_origin else None
     if route == '/api/capabilities' and method in ('GET', 'HEAD'):
-        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session)}))
+        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session), 'cloud_config_status':cloud_status}))
     if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear') and method=='POST':
         if not valid_origin(environ,online_origin):
             return respond('403 Forbidden','application/json; charset=utf-8',json_bytes({'error':'请求来源不正确，请使用服务的 HTTPS 网页。'}))

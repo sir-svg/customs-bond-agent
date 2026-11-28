@@ -36,6 +36,8 @@ OCR 模型权重随 `rapidocr-onnxruntime==1.4.4` 安装包提供，构建时 `d
 
 GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。因此公开示例不接收上传，在线测试上传需要访问密码。Blueprint 的 `generateValue: true` 会为 `BOND_TEST_UPLOAD_PASSWORD` 自动生成随机密码。部署后在服务的 Environment 页面查看并复制密码，回网页登录（请勿公开密码）。使用服务原始 `onrender.com` HTTPS 网址；会话 20 分钟到期，单次测试工作区只允许一个会话。免费服务闲置后可能需要等待启动。若手动创建 Web Service 而非 Blueprint，须手动添加至少 16 位随机的 `BOND_TEST_UPLOAD_PASSWORD` 才会显示线上上传入口；密码应保存在 Render 的环境配置中。
 
+新版页面始终显示「上传文件并自动分析」。如果登录按钮没有出现，上传区会明确显示配置缺失原因。可以访问服务的 `/api/capabilities`，其中 `cloud_config_status` 应为 `ready`；`password_missing` 时需要在 Environment 补充密码。`BOND_TEST_UPLOAD_ORIGIN` 只包含 HTTPS 服务地址而非秘密，设置为本项目当前的 `https://customs-bond-agent.onrender.com`。如果以后更换服务域名，同步更新这个值。不要关闭访问保护来解决配置问题。
+
 ## 验证
 
 ```powershell

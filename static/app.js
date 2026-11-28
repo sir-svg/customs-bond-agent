@@ -104,6 +104,7 @@ async function initLocal() {
     const caps = await res.json();
     if(caps.cloud_test_upload){
       mode='cloud';
+      document.getElementById('setup-panel').hidden=true;
       document.getElementById('mode-tag').textContent='在线测试上传';
       document.getElementById('intro').textContent='上传自己的测试 PDF 或 ZIP，自动 OCR、提取信息、生成档案与可编辑 PDF。';
       document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请使用本机网页。'));
@@ -119,8 +120,15 @@ async function initLocal() {
       showCloudLogin(!caps.authenticated);
       return;
     }
-    if (!caps.local_upload || !caps.token) {status.textContent='当前仅为演示；在线上传需要部署启用。';return;}
+    if (!caps.local_upload || !caps.token) {
+      status.textContent='上传入口需要一次服务器设置，请查看下方说明。';
+      const messages={password_missing:'Render 服务没有收到访问密码配置。请到 Environment 添加 BOND_TEST_UPLOAD_PASSWORD（至少 16 位随机密码）并保存部署。完成后刷新本页即可登录上传。',password_too_short:'Render 访问密码不足 16 位，请更新 BOND_TEST_UPLOAD_PASSWORD 后保存部署。',origin_invalid:'Render 的站点地址配置不正确，请检查 BOND_TEST_UPLOAD_ORIGIN 是否为本服务的 HTTPS 地址。'};
+      document.getElementById('setup-status').textContent=messages[caps.cloud_config_status]||'上传服务还未启用。请检查 Render 是否已部署最新提交。';
+      document.getElementById('setup-help').hidden=false;document.getElementById('setup-dashboard').hidden=false;
+      return;
+    }
     mode='local';
+    document.getElementById('setup-panel').hidden=true;
     localToken = caps.token;
     document.getElementById('mode-tag').textContent = '本机私密处理';
     document.getElementById('intro').textContent = '上传客户资料，自动识别公司信息并生成有依据的档案与申请草稿。';
@@ -128,7 +136,7 @@ async function initLocal() {
     document.getElementById('upload-panel').hidden = false;
     document.getElementById('upload-shortcut').hidden=false;
     status.textContent = '也可直接运行虚构示例';
-  } catch { /* The public page remains usable in demo mode. */ }
+  } catch {document.getElementById('setup-status').textContent='暂时无法连接上传服务，请刷新页面或查看 Render 部署日志。';document.getElementById('setup-help').hidden=false;}
 }
 
 function showCloudLogin(required) {
