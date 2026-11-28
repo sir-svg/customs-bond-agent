@@ -22,6 +22,7 @@ function show(data) {
   stats.replaceChildren();
   rows.replaceChildren();
   const hasForm = data.example_only || data.has_form;
+  document.getElementById('ocr-evidence').hidden = !data.ocr_demo;
   document.getElementById('result-heading').textContent = hasForm ? '填写记录' : '识别记录';
   document.getElementById('rows-caption').textContent = hasForm ? '已填写的字段及其来源' : '已识别的信息及其来源';
   const cards = hasForm ? [[data.example_only ? '示例资料' : '客户资料', data.documents], ['表单字段', data.fields], ['已填写', data.filled], ['留空', data.empty]]
@@ -83,7 +84,7 @@ button.addEventListener('click', async () => {
     if (!response.ok) throw new Error('demo unavailable');
     const data = await response.json();
     show(data);
-    status.textContent = `处理完成 · ${data.pages} 页可编辑示例 PDF`;
+    status.textContent = `处理完成 · ${data.pages} 页可编辑示例 PDF · OCR 图片识别成功`;
   } catch {
     status.textContent = '示例暂时无法运行，请稍后重试。';
   } finally {

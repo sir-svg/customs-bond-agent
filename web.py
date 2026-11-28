@@ -37,7 +37,7 @@ PAGE_GROUPS = (
 LABELS = {
     'a001': 'Service requested', 'a004': 'Requested bond limit',
     'b001': 'Legal company name', 'b003': 'Entity type', 'b004': 'Place of formation',
-    'b005': 'State file number', 'b006': 'Formation date', 'b007': 'Years in operation',
+    'b005': 'State file number', 'b006': 'Formation date', 'b007': 'Years in operation', 'b008': 'Business activity or industry',
     'b009': 'Business role', 'b010': 'Employer identification number', 'b011': 'Importer number (demo rule)',
     'b013': 'Sensitive identifier (if relevant)', 'b017': 'Principal street address',
     'b019': 'City, state, ZIP and country', 'b020': 'Principal address type',
@@ -52,7 +52,7 @@ LABELS = {
 }
 LABELS_ZH = {
     'b001': '公司法定名称', 'b003': '公司类型', 'b004': '注册地点', 'b005': '州登记编号',
-    'b006': '成立日期', 'b007': '已经营年数', 'b009': '申请角色', 'b010': '公司税号',
+    'b006': '成立日期', 'b007': '已经营年数', 'b008': '经营业务（图片 OCR）', 'b009': '申请角色', 'b010': '公司税号',
     'b011': '进口商编号', 'b017': '街道地址', 'b019': '城市、州和邮编', 'b020': '地址用途',
     'c001': '主要联系人', 'c002': '联系人职务', 'c003': '联系邮箱', 'c004': '联系电话',
     'c009': '成员姓名和职务', 'c010': '持股比例', 'j001': '公司注册证明',
@@ -124,11 +124,19 @@ def write_demo_template(path: Path):
 
 
 def make_demo(day: str):
+    from demo_ocr import recognize_demo_image
+    from local_upload import explicit_fields
+
     reader = LocalReader()
     docs = [reader.read(name, data, None) for name, data in synthetic_input()]
+    image_doc, sample_image = recognize_demo_image()
+    docs.append(image_doc)
     args = argparse.Namespace(import_role='Importer', include_ssn=False, confirm_signer=False, run_date=day)
     archive = build_archive(docs, args)
     mapping = load_mapping(ROOT / 'field_mapping.json')
+    explicit_fields(archive, docs, mapping)
+    if archive.value('company.business_activity') != 'Electronics retail':
+        raise RuntimeError('Synthetic OCR field failed verification')
     # The Windows application sandbox can reject atomic rename in its redirected TEMP directory.
     temp_root = os.environ.get('BOND_DEMO_TMP') or (ROOT if os.name == 'nt' else None)
     with TemporaryDirectory(prefix='.bond-demo-', dir=temp_root) as temp:
@@ -141,10 +149,12 @@ def make_demo(day: str):
         'example_only': True, 'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
         'documents': len(docs), 'filled': len(filled), 'empty': len(empty),
         'derived': sum(x['derived'] for x in filled), 'rows': rows,
+        'files': [d.metadata() for d in docs], 'ocr_demo': True,
     }
     return info, {
         'form.pdf': pdf_bytes, 'filled.json': json_bytes(filled),
         'empty.json': json_bytes(empty), 'company_profile.json': json_bytes(archive.safe_copy()),
+        'ocr-example.png': sample_image,
     }
 
 
@@ -218,9 +228,9 @@ def app(environ, start_response):
         return respond('200 OK', mime + '; charset=utf-8', (STATIC / filename).read_bytes())
     if route == '/api/demo':
         return respond('200 OK', 'application/json; charset=utf-8', json_bytes(get_demo()[0]))
-    downloads = {'form.pdf', 'filled.json', 'empty.json', 'company_profile.json'}
+    downloads = {'form.pdf', 'filled.json', 'empty.json', 'company_profile.json', 'ocr-example.png'}
     if route.startswith('/download/') and (name := route.removeprefix('/download/')) in downloads:
-        mime = 'application/pdf' if name.endswith('.pdf') else 'application/json; charset=utf-8'
+        mime = 'application/pdf' if name.endswith('.pdf') else 'image/png' if name.endswith('.png') else 'application/json; charset=utf-8'
         return respond('200 OK', mime, get_demo()[1][name], [('Content-Disposition', f'attachment; filename="demo-{name}"')])
     return respond('404 Not Found', 'text/plain; charset=utf-8', b'Not found.')
 

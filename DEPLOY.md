@@ -9,7 +9,7 @@ python -m pip install -r requirements.txt
 python web.py
 ```
 
-打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。部署版使用 3 份虚构的文字资料，运行时生成 11 页可编辑 PDF；图片 OCR 只在本机运行。
+打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。部署版处理 3 份虚构的文字资料及 1 张程序生成的虚构图片，使用本地于服务器的 RapidOCR/ONNX 模型进行真实 OCR，填入 b008 后生成 11 页可编辑 PDF。真实客户文件仍然只在你的电脑本机处理。
 
 ## 放入 GitHub
 
@@ -27,10 +27,12 @@ python web.py
 |---|---|
 | Runtime | Python |
 | Instance Type | Free |
-| Build Command | `pip install -r requirements-web.txt` |
-| Start Command | `gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 60 web:app` |
+| Build Command | `pip install -r requirements-web.txt && pip install --no-deps -r requirements-ocr-engine.txt && python demo_ocr.py` |
+| Start Command | `gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 120 web:app` |
 | Health Check Path | `/healthz` |
-| Environment | `PYTHON_VERSION=3.12.12` |
+| Environment | `PYTHON_VERSION=3.12.12`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` |
+
+OCR 模型权重随 `rapidocr-onnxruntime==1.4.4` 安装包提供，构建时 `demo_ocr.py` 会真正运行一次 OCR、识别虚构图片并校验字段 b008。先单独安装兼容的 `opencv-python-headless` 作为服务器专用版本，再用 `--no-deps` 安装 OCR 包，避免两个 OpenCV 包冲突；其余依赖已列入 requirements-web.txt。部署完成后点「运行虚构示例」可看到 OCR 原图下载和图片字段来源。免费实例的实际耗时和内存仍需在 Render 上验证；不要为了演示自动升级付费实例。
 
 GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。这个演示网址可公开访问，所以不会接受真实资料。免费服务闲置后可能需要等待启动。
 
