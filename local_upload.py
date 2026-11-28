@@ -29,6 +29,10 @@ MAX_FILE = 24 * 1024 * 1024
 MAX_EXPANDED = 80 * 1024 * 1024
 MAX_FILES = 30
 MAX_RESULT_AGE = 20 * 60
+CLOUD_REQUEST = 12 * 1024 * 1024
+CLOUD_MAX_FILE = 8 * 1024 * 1024
+CLOUD_EXPANDED = 24 * 1024 * 1024
+CLOUD_FILES = 8
 ROLES = {'Importer', 'Broker', 'Warehouse', 'Carrier', 'Other'}
 
 # Library diagnostics may print excerpts of malformed files; never log them.
@@ -47,14 +51,17 @@ def basename(value):
     return re.sub(r'[\x00-\x1f\x7f]', '_', value)[:180] or 'unnamed'
 
 
-def parse_multipart(environ):
+def parse_multipart(environ, cloud_test=False):
     """Read only a small, fixed set of multipart fields."""
     try:
         length = int(environ.get('CONTENT_LENGTH') or 0)
     except (TypeError, ValueError):
         raise UploadError('请求大小无效。')
-    if length <= 0 or length > MAX_REQUEST:
-        raise UploadError('请选择文件，全部上传文件合计不得超过 40 MB。')
+    request_limit = CLOUD_REQUEST if cloud_test else MAX_REQUEST
+    file_limit = CLOUD_MAX_FILE if cloud_test else MAX_FILE
+    count_limit = CLOUD_FILES if cloud_test else MAX_FILES
+    if length <= 0 or length > request_limit:
+        raise UploadError(f'请选择文件，全部上传文件合计不得超过 {request_limit // 1048576} MB。')
     ctype = environ.get('CONTENT_TYPE', '')
     if not ctype.startswith('multipart/form-data;') or '\n' in ctype or '\r' in ctype or len(ctype) > 400:
         raise UploadError('上传格式无效。')
@@ -69,8 +76,8 @@ def parse_multipart(environ):
         raise UploadError('文件上传格式无效。')
     files, template, role = [], None, None
     parts = list(email.iter_parts())
-    if len(parts) > MAX_FILES + 3:
-        raise UploadError('一次最多上传 30 份资料。')
+    if len(parts) > count_limit + 3:
+        raise UploadError(f'一次最多上传 {count_limit} 份资料。')
     for part in parts:
         name = part.get_param('name', header='content-disposition')
         filename = part.get_filename()
@@ -80,8 +87,8 @@ def parse_multipart(environ):
         if name == 'documents' and filename and data:
             files.append((basename(filename), data))
         elif name == 'template' and filename and data:
-            if template is not None or not basename(filename).lower().endswith('.pdf') or len(data) > MAX_FILE:
-                raise UploadError('请选择一份 24 MB 以内的空白 PDF 模板。')
+            if template is not None or not basename(filename).lower().endswith('.pdf') or len(data) > file_limit:
+                raise UploadError(f'请选择一份 {file_limit // 1048576} MB 以内的空白 PDF 模板。')
             template = data
         elif name == 'role' and not filename:
             try:
@@ -99,17 +106,20 @@ def parse_multipart(environ):
     return files, template, role
 
 
-def expand_files(uploads):
+def expand_files(uploads, cloud_test=False):
     """Unpack ZIP members in memory only, with count and expansion limits."""
     items = []
     total = 0
     names = set()
+    max_file = CLOUD_MAX_FILE if cloud_test else MAX_FILE
+    max_expanded = CLOUD_EXPANDED if cloud_test else MAX_EXPANDED
+    max_files = CLOUD_FILES if cloud_test else MAX_FILES
 
     def add(name, data):
         nonlocal total
         total += len(data)
-        if len(data) > MAX_FILE or total > MAX_EXPANDED or len(items) >= MAX_FILES:
-            raise UploadError('展开后最多 30 份资料、单份 24 MB、总共 80 MB。')
+        if len(data) > max_file or total > max_expanded or len(items) >= max_files:
+            raise UploadError(f'展开后最多 {max_files} 份资料、单份 {max_file // 1048576} MB、总共 {max_expanded // 1048576} MB。')
         # Keep source identity unambiguous when two uploads share a name.
         candidate, idx = name, 2
         p = PurePosixPath(name)
@@ -136,11 +146,11 @@ def expand_files(uploads):
                             continue
                         if info.flag_bits & 1:
                             raise UploadError('不支持加密 ZIP，请先在本地解压。')
-                        if info.file_size > MAX_FILE or total + info.file_size > MAX_EXPANDED or len(items) >= MAX_FILES:
+                        if info.file_size > max_file or total + info.file_size > max_expanded or len(items) >= max_files:
                             raise UploadError('ZIP 展开后超出大小或数量限制。')
                         with z.open(info) as stream:
-                            expanded = stream.read(MAX_FILE + 1)
-                        if len(expanded) > MAX_FILE:
+                            expanded = stream.read(max_file + 1)
+                        if len(expanded) > max_file:
                             raise UploadError('ZIP 内文件过大。')
                         add(source, expanded)
             except (BadZipFile, RuntimeError, OSError, NotImplementedError):
@@ -154,17 +164,17 @@ def expand_files(uploads):
     return items
 
 
-def reasonable_document(name, data):
+def reasonable_document(name, data, cloud_test=False):
     """Reject excessively large page counts/pixels before invoking OCR."""
     try:
         ext = PurePosixPath(name).suffix.lower()
         if ext == '.pdf':
             with fitz.open(stream=data, filetype='pdf') as pdf:
-                if pdf.needs_pass or len(pdf) > 30 or any(p.rect.width * p.rect.height > 20_000_000 for p in pdf):
+                if pdf.needs_pass or len(pdf) > (12 if cloud_test else 30) or any(p.rect.width * p.rect.height > (3_000_000 if cloud_test else 20_000_000) for p in pdf):
                     return False
         elif ext != '.txt':
             with Image.open(io.BytesIO(data)) as im:
-                if im.width * im.height > 35_000_000:
+                if im.width * im.height > (12_000_000 if cloud_test else 35_000_000):
                     return False
         return True
     except Exception:
@@ -242,8 +252,38 @@ def explicit_fields(archive, documents, mapping):
             mapping['fields'][fid] = {'paths': [rule['path']], 'transform': 'identity', 'note': '来自客户资料中明确标注的字段，不推测。'}
 
 
-def analyze(uploads, template, role):
+def form_type(data, mapping):
+    if not data.startswith(b'%PDF-'):
+        return None
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        fields = reader.get_fields() or {}
+        if len(fields) != mapping['template_fields'] or len(reader.pages) != mapping['template_pages'] or not set(mapping['fields']).issubset(fields):
+            return None
+        if any(f.get('/V') not in (None, '') for f in fields.values()):
+            return 'filled'
+        validate_template(reader, mapping)
+        return 'blank'
+    except Exception:
+        return None
+
+
+def reject_sensitive_online(documents):
+    # This is an additional conservative check, not a substitute for the uploader's
+    # permission or de-identification. Test data must be non-sensitive before upload.
+    for d in documents:
+        if d.kind in ('ssn_record', 'passport', 'driver_license', 'portrait'):
+            raise UploadError('线上只允许脱敏或虚构测试资料；证件类文件请在本机处理。')
+        t = d.text
+        if re.search(r'(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)|(?im:^[ \t]*(?:password|密码|护照号|passport number|SSN)\s*[:：=]\s*\S+)',t):
+            raise UploadError('检测到可能的敏感身份或密码信息，请改用本机上传或在上传前彻底脱敏。')
+        if any(not m.group().startswith('00-') for m in re.finditer(r'(?<!\d)\d{2}-\d{7}(?!\d)',t)):
+            raise UploadError('检测到可能的完整税号，请在本机处理或先脱敏。')
+
+
+def analyze(uploads, template, role, cloud_test=False):
     mapping = load_mapping(ROOT / 'field_mapping.json')
+    template_source = '上传的空白模板' if template else None
     if template:
         try:
             if not template.startswith(b'%PDF-'):
@@ -253,33 +293,65 @@ def analyze(uploads, template, role):
             raise UploadError('模板必须是原项目的 11 页、166 个字段的空白可编辑 PDF；不要使用已填样表。')
     documents = []
     started = time.perf_counter()
-    reader = LocalReader()
-    for name, data in expand_files(uploads):
-        if not reasonable_document(name, data):
+    if cloud_test:
+        from demo_ocr import make_cpu_ocr
+        reader = LocalReader(ocr_factory=make_cpu_ocr)
+    else:
+        reader = LocalReader()
+    warnings=[]
+    candidates=[]
+    items=[]
+    for name,data in expand_files(uploads,cloud_test):
+        kind=form_type(data,mapping) if name.lower().endswith('.pdf') else None
+        if kind=='blank':
+            candidates.append(data)
+            continue
+        if kind=='filled':
+            warnings.append('识别到一份已填的同款申请表；已排除，不作为客户信息来源。')
+            continue
+        items.append((name,data))
+    if template is None and candidates:
+        if len(candidates)>1:
+            raise UploadError('发现多份空白模板，请单独选择正确的一份。')
+        template=candidates[0]
+        template_source='资料中自动找到的空白模板'
+    elif template is not None and candidates:
+        warnings.append('资料中的空白表已排除；使用你单独选择的模板。')
+    for name, data in items:
+        if not reasonable_document(name, data, cloud_test):
             documents.append(Document(name, 'unreadable_or_too_large', status='failed', error='invalid_or_oversize'))
             continue
         documents.append(reader.read(name, data, None))
     if not any(d.status == 'success' for d in documents):
         raise UploadError('没有可读取的资料，请检查文件格式或文件是否完整。')
+    if cloud_test:
+        reject_sensitive_online(documents)
     args = argparse.Namespace(import_role=role, include_ssn=False, confirm_signer=False,
                               run_date=datetime.now(timezone(timedelta(hours=8))).date().isoformat())
     archive = build_archive(documents, args)
     explicit_fields(archive, documents, mapping)
+    from generic_extract import add_generic_fields
+    add_generic_fields(archive,documents,mapping)
     rows = profile_rows(archive)
     meta = [d.metadata() for d in documents]
     downloads = {'company_profile.json': pack_json(archive.safe_copy()), 'analysis.json': pack_json({'documents': meta, 'rows': rows})}
     info = {'example_only': False, 'documents': len(documents), 'successful': sum(d.status == 'success' for d in documents),
-            'files': meta, 'recognized': len(rows), 'has_form': bool(template), 'rows': rows,
-            'elapsed_seconds': 0, 'derived': 0}
-    if template:
+            'files': meta, 'recognized': len(rows), 'has_form': bool(template) or cloud_test, 'rows': rows,
+            'elapsed_seconds': 0, 'derived': 0, 'warnings': warnings}
+    if template or cloud_test:
         with TemporaryDirectory(prefix='.bond-upload-', dir=ROOT) as tmp:
             blank, pdf = Path(tmp) / 'template.pdf', Path(tmp) / 'filled.pdf'
-            blank.write_bytes(template)
+            if template:
+                blank.write_bytes(template)
+            else:
+                from web import write_demo_template
+                write_demo_template(blank)
+                template_source='系统内置示例模板（非正式表）'
             filled, empty = make_pdf(blank, pdf, archive, mapping, args)
             downloads.update({'form.pdf': pdf.read_bytes(), 'filled.json': pack_json(filled), 'empty.json': pack_json(empty)})
         info.update({'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
                      'filled': len(filled), 'empty': len(empty), 'derived': sum(x['derived'] for x in filled),
-                     'rows': [{**x, 'label_zh': x['label']} for x in filled], 'missing': empty})
+                     'rows': [{**x, 'label_zh': x['label']} for x in filled], 'missing': empty, 'template_source':template_source})
     info['elapsed_seconds'] = round(time.perf_counter() - started, 2)
     return info, downloads
 

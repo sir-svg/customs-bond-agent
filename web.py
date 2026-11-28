@@ -1,4 +1,4 @@
-"""Render-ready, public demonstration using fixed synthetic input only."""
+"""Render demo with protected online non-sensitive testing and local uploads."""
 from __future__ import annotations
 
 import argparse
@@ -188,8 +188,53 @@ def app(environ, start_response):
     host = environ.get('HTTP_HOST', '')
     if LOCAL_UPLOAD and host not in (f'127.0.0.1:{os.environ.get("PORT", "8000")}', f'localhost:{os.environ.get("PORT", "8000")}'):
         return respond('403 Forbidden', 'text/plain; charset=utf-8', b'Local access only.')
+    from cloud_access import ACCESS, configured_origin, valid_origin, session_cookie
+    online_origin = configured_origin(environ) if not LOCAL_UPLOAD else None
+    online_session = ACCESS.authorized(environ) if online_origin else None
     if route == '/api/capabilities' and method in ('GET', 'HEAD'):
-        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None}))
+        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session)}))
+    if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear') and method=='POST':
+        if not valid_origin(environ,online_origin):
+            return respond('403 Forbidden','application/json; charset=utf-8',json_bytes({'error':'请求来源不正确，请使用服务的 HTTPS 网页。'}))
+        if route=='/api/test-login':
+            token,error=ACCESS.login(environ)
+            if not token:
+                return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':error}))
+            return respond('200 OK','application/json; charset=utf-8',json_bytes({'authenticated':True}),[('Set-Cookie',session_cookie(token))])
+        if not online_session:
+            return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'请先输入访问密码，或在会话到期后重新登录。'}))
+        if route=='/api/test-logout':
+            ACCESS.clear()
+            return respond('200 OK','application/json; charset=utf-8',json_bytes({'ok':True}),[('Set-Cookie',session_cookie(''))])
+        if route=='/api/clear':
+            ACCESS.delete_results(online_session)
+            return respond('200 OK','application/json; charset=utf-8',json_bytes({'cleared':True}))
+        if environ.get('HTTP_X_BOND_CONSENT')!='test-only':
+            return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':'请确认资料均为虚构或已脱敏且获准上传服务器。'}))
+        if not LOCK.acquire(blocking=False):
+            return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料，请稍后重试。'}))
+        try:
+            from local_upload import UploadError, analyze, parse_multipart
+            uploads,template,role = parse_multipart(environ,cloud_test=True)
+            info,files=analyze(uploads,template,role,cloud_test=True)
+            if not ACCESS.put(online_session,files):
+                return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'会话已过期，请重新登录。'}))
+            info.update({'download_base':'/test-result/','downloads':list(files)})
+            return respond('200 OK','application/json; charset=utf-8',json_bytes(info))
+        except UploadError as e:
+            return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':str(e)}))
+        except Exception:
+            return respond('500 Internal Server Error','application/json; charset=utf-8',json_bytes({'error':'服务器分析失败。请尝试更少、更清晰的测试文件。'}))
+        finally:
+            LOCK.release()
+    if online_origin and route.startswith('/test-result/') and method in ('GET','HEAD'):
+        if not online_session:
+            return respond('401 Unauthorized','text/plain; charset=utf-8',b'Login required.')
+        name=route.removeprefix('/test-result/')
+        if name in {'form.pdf','filled.json','empty.json','company_profile.json','analysis.json'} and (data:=ACCESS.get(online_session,name)) is not None:
+            mime='application/pdf' if name.endswith('.pdf') else 'application/json; charset=utf-8'
+            return respond('200 OK',mime,data,[('Content-Disposition',f'attachment; filename="{name}"')])
+        return respond('404 Not Found','text/plain; charset=utf-8',b'Result expired or cleared.')
     if route in ('/api/analyze', '/api/clear') and LOCAL_UPLOAD and method == 'POST':
         if (environ.get('HTTP_ORIGIN') != 'http://' + host or
                 not secrets.compare_digest(environ.get('HTTP_X_BOND_TOKEN', ''), LOCAL_TOKEN)):

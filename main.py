@@ -277,15 +277,16 @@ def classify(name: str, text: str = '') -> str:
 
 
 class LocalReader:
-    def __init__(self):
+    def __init__(self, ocr_factory=None):
         self.ocr = None
+        self.ocr_factory = ocr_factory
 
     def ocr_image(self, image, page_no=None) -> PageText:
         from PIL import Image, ImageOps
         import numpy as np
         from rapidocr_onnxruntime import RapidOCR
         if self.ocr is None:
-            self.ocr = RapidOCR()
+            self.ocr = self.ocr_factory() if self.ocr_factory else RapidOCR()
         image = ImageOps.exif_transpose(image).convert('RGB')
         image.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
         def recognize(img):

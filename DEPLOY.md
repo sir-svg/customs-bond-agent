@@ -1,6 +1,6 @@
 # GitHub 和 Render 部署
 
-本目录包含可公开演示的 Render 网页、本地网页上传版和完整的本地命令行源码。**Render 网页只使用虚构资料，真实文件必须在本地网页或命令行处理。**
+本目录包含 Render 网页的公开虚构演示与密码保护的在线测试上传工作区、本地网页上传版及完整本地命令行源码。**在线上传只处理虚构或已彻底脱敏且获准上云的资料；真实证件、税号、密码等必须在本机处理。**
 
 ## 本地试玩
 
@@ -34,7 +34,7 @@ python web.py
 
 OCR 模型权重随 `rapidocr-onnxruntime==1.4.4` 安装包提供，构建时 `demo_ocr.py` 会真正运行一次 OCR、识别虚构图片并校验字段 b008。先单独安装兼容的 `opencv-python-headless` 作为服务器专用版本，再用 `--no-deps` 安装 OCR 包，避免两个 OpenCV 包冲突；其余依赖已列入 requirements-web.txt。部署完成后点「运行虚构示例」可看到 OCR 原图下载和图片字段来源。免费实例的实际耗时和内存仍需在 Render 上验证；不要为了演示自动升级付费实例。
 
-GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。这个演示网址可公开访问，所以不会接受真实资料。免费服务闲置后可能需要等待启动。
+GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。因此公开示例不接收上传，在线测试上传需要访问密码。Blueprint 的 `generateValue: true` 会为 `BOND_TEST_UPLOAD_PASSWORD` 自动生成随机密码。部署后在服务的 Environment 页面查看并复制密码，回网页登录（请勿公开密码）。使用服务原始 `onrender.com` HTTPS 网址；会话 20 分钟到期，单次测试工作区只允许一个会话。免费服务闲置后可能需要等待启动。若手动创建 Web Service 而非 Blueprint，须手动添加至少 16 位随机的 `BOND_TEST_UPLOAD_PASSWORD` 才会显示线上上传入口；密码应保存在 Render 的环境配置中。
 
 ## 验证
 

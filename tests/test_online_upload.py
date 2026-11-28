@@ -1,0 +1,90 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from pypdf import PdfReader
+
+import web
+from cloud_access import ACCESS, COOKIE
+from test_local_upload import multipart
+
+
+class OnlineUploadTests(unittest.TestCase):
+    def setUp(self):
+        self.host='example-agent.onrender.com'
+        self.password='fictional-test-password-only'
+        self.env=patch.dict(os.environ,{'RENDER_EXTERNAL_HOSTNAME':self.host,'BOND_TEST_UPLOAD_PASSWORD':self.password})
+        self.env.start();ACCESS.clear();ACCESS.next_attempt=0;self.cookie=''
+
+    def tearDown(self):
+        ACCESS.clear();self.env.stop()
+
+    def call(self,path,method='GET',parts=(),login=None,origin=None,consent=True,cookie=True):
+        result={}
+        def start(status,headers):result.update(status=status,headers=dict(headers))
+        ct,body=multipart(parts)
+        if login is not None:
+            ct,body='application/json',json.dumps({'password':login}).encode()
+        environ={'REQUEST_METHOD':method,'PATH_INFO':path,'HTTP_HOST':self.host,'HTTP_ORIGIN':origin or 'https://'+self.host,
+                 'HTTP_COOKIE':self.cookie if cookie else '', 'HTTP_X_BOND_CONSENT':'test-only' if consent else '',
+                 'CONTENT_LENGTH':str(len(body)),'CONTENT_TYPE':ct,'wsgi.input':io.BytesIO(body)}
+        result['body']=b''.join(web.app(environ,start));return result
+
+    def login(self):
+        response=self.call('/api/test-login','POST',login=self.password)
+        self.assertEqual(response['status'],'200 OK')
+        header=response['headers']['Set-Cookie'];self.assertIn('HttpOnly',header);self.assertIn('Secure',header);self.assertIn('SameSite=Strict',header)
+        self.cookie=header.split(';')[0];self.assertTrue(self.cookie.startswith(COOKIE+'='))
+
+    def new_format(self,name='Example Delta LLC'):
+        return web.text_pdf(['FICTIONAL BUSINESS PROFILE',f'Company name: {name}','Registration number:', 'DEMO-XYZ1',
+                             'Company type: LLC','Formation date: 2024-06-20','Contact email: ops@example.invalid',
+                             'Requested bond limit: $50000','Primary merchandise: Electronics','Business activity: Retail'])
+
+    def test_protected_online_pipeline_for_unseen_documents(self):
+        caps=json.loads(self.call('/api/capabilities')['body']);self.assertTrue(caps['cloud_test_upload']);self.assertFalse(caps['authenticated'])
+        parts=[('documents','different-business-profile.pdf',self.new_format())]
+        self.assertEqual(self.call('/api/analyze','POST',parts=parts)['status'],'401 Unauthorized')
+        self.assertEqual(self.call('/api/test-login','POST',login=self.password,origin='https://elsewhere.invalid')['status'],'403 Forbidden')
+        self.login()
+        self.assertEqual(self.call('/api/analyze','POST',parts=parts,consent=False)['status'],'400 Bad Request')
+        ans=self.call('/api/analyze','POST',parts=parts)
+        self.assertEqual(ans['status'],'200 OK',ans['body'][:200]);data=json.loads(ans['body'])
+        self.assertEqual(data['fields'],166);self.assertEqual(data['filled']+data['empty'],166)
+        self.assertIn('内置示例模板',data['template_source'])
+        self.assertEqual(self.call('/test-result/form.pdf',cookie=False)['status'],'401 Unauthorized')
+        fields=PdfReader(io.BytesIO(self.call('/test-result/form.pdf')['body'])).get_fields()
+        self.assertEqual(fields['b001']['/V'],'Example Delta LLC');self.assertEqual(fields['b005']['/V'],'DEMO-XYZ1')
+        self.assertEqual(fields['a004']['/V'],'50000');self.assertEqual(fields['d001']['/V'],'Electronics');self.assertEqual(fields['b008']['/V'],'Retail')
+        self.assertFalse(fields['j013'].get('/V'))
+        self.assertEqual(self.call('/api/clear','POST')['status'],'200 OK');self.assertEqual(self.call('/test-result/form.pdf')['status'],'404 Not Found')
+
+    def test_zip_automatically_uses_supplied_blank_template(self):
+        self.login()
+        with tempfile.TemporaryDirectory(dir=web.ROOT) as tmp:
+            p=Path(tmp)/'blank.pdf';web.write_demo_template(p);stream=io.BytesIO()
+            with ZipFile(stream,'w') as z:
+                z.writestr('new-profile.pdf',self.new_format());z.writestr('blank.pdf',p.read_bytes())
+        response=self.call('/api/analyze','POST',parts=[('documents','case.zip',stream.getvalue())])
+        self.assertEqual(response['status'],'200 OK',response['body'][:200]);info=json.loads(response['body']);self.assertEqual(info['documents'],1)
+        self.assertIn('自动找到',info['template_source'])
+
+    def test_sensitive_document_is_rejected_and_logout_revokes_session(self):
+        self.login()
+        response=self.call('/api/analyze','POST',parts=[('documents','simulated.pdf',web.text_pdf(['SSN: 000-00-0000']))])
+        self.assertEqual(response['status'],'400 Bad Request');self.assertIn('本机',json.loads(response['body'])['error'])
+        self.assertEqual(self.call('/api/test-logout','POST')['status'],'200 OK')
+        self.assertEqual(self.call('/api/analyze','POST',parts=[('documents','case.pdf',self.new_format())])['status'],'401 Unauthorized')
+
+    def test_conflicting_values_are_not_written(self):
+        self.login()
+        ans=self.call('/api/analyze','POST',parts=[('documents','one.pdf',self.new_format()),('documents','two.pdf',self.new_format('Different Example LLC'))])
+        self.assertEqual(ans['status'],'200 OK');info=json.loads(ans['body']);self.assertTrue(any(x['field_id']=='b001' and '冲突' in x['reason'] for x in info['missing']))
+
+
+if __name__=='__main__':unittest.main()

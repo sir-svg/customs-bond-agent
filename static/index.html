@@ -15,27 +15,36 @@
       <p class="eyebrow">资料识别 / 入档 / 填表</p>
       <h1 id="heading">从客户资料到<br>可编辑的申请草稿</h1>
       <p class="intro" id="intro">体验虚构文档和图片如何通过 OCR 及文字提取变成可追溯的公司档案和 PDF。找到依据就填；没有依据就留空。</p>
-      <div class="actions"><button type="button" id="run">运行虚构示例 <span aria-hidden="true">→</span></button><p id="status" role="status" aria-live="polite">无需注册，不接收上传</p></div>
+      <div class="actions"><a class="download" id="upload-shortcut" href="#upload-section" hidden>上传文件并自动分析 →</a><button type="button" id="run">运行虚构示例 <span aria-hidden="true">→</span></button><p id="status" role="status" aria-live="polite">正在检查上传权限…</p></div>
     </section>
     <aside class="note" id="privacy-note"><strong>仅供展示</strong><span>所有示例资料和表单均为虚构。请不要在公开网站上处理真实税号、证件或申请资料。</span></aside>
+    <div id="upload-section"></div>
+    <section id="login-panel" class="upload-panel" hidden aria-labelledby="login-heading">
+      <p class="eyebrow">在线测试上传</p><h2 id="login-heading">请输入访问密码</h2>
+      <p class="hint">线上上传仅用于虚构或已脱敏、获准上云的测试资料。访问密码在 Render 服务的 Environment 环境变量 <code>BOND_TEST_UPLOAD_PASSWORD</code> 中，请勿分享。</p>
+      <form id="login-form"><label for="access-password">访问密码</label><input id="access-password" type="password" autocomplete="current-password" required maxlength="300"><div class="actions"><button type="submit" id="login-button">进入上传工作区 →</button><p role="status" id="login-status" aria-live="polite"></p></div></form>
+    </section>
     <section id="upload-panel" class="upload-panel" aria-labelledby="upload-heading" hidden>
-      <p class="eyebrow">本机处理</p><h2 id="upload-heading">上传客户资料</h2>
-      <p class="hint">文件只发送到本机服务，不会发送到 Render。选择资料后可自动识别；若同时选择空白模板，还会生成填写后的 PDF。</p>
+      <p class="eyebrow" id="upload-mode">本机处理</p><h2 id="upload-heading">上传客户资料</h2>
+      <p class="hint" id="upload-description">文件只发送到本机服务，不会发送到 Render。选择资料后可自动识别；若同时选择空白模板，还会生成填写后的 PDF。</p>
       <form id="upload-form">
         <label for="documents">客户资料 <span class="required">必选</span></label>
         <input type="file" id="documents" multiple required accept=".zip,.pdf,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
         <p class="hint" id="selected-files">支持 ZIP、PDF、图片、TXT；合计不超过 40 MB，展开后最多 30 份。</p>
         <label for="template">空白申请表 PDF <span class="optional">选填</span></label>
         <input type="file" id="template" accept=".pdf,application/pdf">
-        <p class="hint">只接受原项目的 11 页、166 字段空白模板；不选择时仅生成档案和识别报告。</p>
+        <p class="hint" id="template-hint">只接受原项目的 11 页、166 字段空白模板；资料中有同款空白表会自动识别。</p>
         <label for="role">已确认的申请角色 <span class="optional">选填</span></label>
         <select id="role"><option value="">尚未确认，留空</option><option value="Importer">Importer（进口商）</option><option value="Broker">Broker（报关行）</option><option value="Warehouse">Warehouse（仓库）</option><option value="Carrier">Carrier（承运人）</option><option value="Other">Other（其他）</option></select>
+        <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"> 我确认所有文件均为虚构或已彻底脱敏且获准传到 Render，不含真实证件、完整税号、密码等敏感信息。</label>
         <div class="actions"><button type="submit" id="analyze-button">开始自动分析 →</button><p role="status" id="upload-status" aria-live="polite"></p></div>
       </form>
+      <button type="button" id="logout-button" class="secondary" hidden>退出在线测试工作区</button>
     </section>
     <section class="result" id="result" aria-labelledby="result-heading" hidden>
       <div class="section-head"><div><p class="eyebrow">运行结果</p><h2 id="result-heading">填写记录</h2></div><a class="download" id="pdf-download" href="/download/form.pdf" download>下载 PDF ↓</a></div>
       <div class="stats" id="stats" aria-label="结果统计"></div>
+      <p id="template-source" class="hint" hidden></p><ul id="analysis-warnings" hidden></ul>
       <aside id="ocr-evidence" class="note" hidden><strong>OCR 实际运行</strong><span>这一轮使用 RapidOCR 识别虚构图片，将经营业务写入 b008。<a href="/download/ocr-example.png" download>下载识别原图 ↓</a></span></aside>
       <ul class="files" id="report-links" aria-label="下载报告">
         <li><a href="/download/filled.json" download>已填报告 ↓</a></li>

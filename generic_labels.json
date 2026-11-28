@@ -1,0 +1,20 @@
+{
+  "b001": {"path":"company.legal_name","labels":["Company name","Legal name","Legal company name","Exact legal entity","Legal entity name","Registered company name","公司名称","公司法定名称","企业名称"],"format":"text","transform":"identity"},
+  "b003": {"path":"company.entity_type","labels":["Entity type","Company type","Business entity type","公司类型","企业类型"],"format":"text","choices":{"LLC":"Limited Liability Company","有限责任公司":"Limited Liability Company","Limited Liability Company - CA":"Limited Liability Company (CA)","LLC (CA)":"Limited Liability Company (CA)"},"transform":"identity"},
+  "b004": {"path":"company.formation_state","labels":["State / country of formation","State of formation","Formation state","注册州","注册州及国家"],"format":"us_state","transform":"state_country"},
+  "b005": {"path":"company.registration_number","labels":["State registration number","Registration number","State file number","Entity number","Entity No.","注册编号","州登记编号","公司注册号"],"format":"registration","transform":"identity"},
+  "b006": {"path":"company.formation_date","labels":["Formation date","Incorporation date","Date of incorporation","Date of formation","成立日期","注册成立日期"],"format":"date","transform":"identity"},
+  "b010": {"path":"company.ein","labels":["EIN","FEIN","Employer identification number","Employer ID Number","公司税号","公司联邦税号"],"format":"ein","transform":"identity"},
+  "b017": {"path":"company.principal_address.street","labels":["Principal street address","Principal physical street address","Principal address street","办公街道地址","实际街道地址","主要街道地址"],"format":"text","transform":"upper"},
+  "b019": {"path":"company.principal_address","labels":["City, state, ZIP, country","Principal city state ZIP","主要地址城市州邮编国家","城市、州、邮编、国家"],"format":"city_line","transform":"address_city"},
+  "b020": {"path":"company.principal_address.type","labels":["Address type","Principal address type","地址用途"],"format":"choice","choices":{"office":"Office","warehouse":"Warehouse","retail":"Retail","home":"Home","other":"Other","办公室":"Office","仓库":"Warehouse","住宅":"Home"},"transform":"identity"},
+  "c001": {"path":"person.full_name","labels":["Primary contact name","Primary contact full legal name","Contact name","主要联系人","联系人全名","主要联系人全名"],"format":"name","transform":"upper"},
+  "c002": {"path":"person.primary_contact_title","labels":["Primary contact title","Contact title","联系人职务"],"format":"text","transform":"identity"},
+  "c003": {"path":"contact.email","labels":["Primary email","Primary contact email","Contact email","Email","E-mail","邮箱","联系邮箱"],"format":"email","transform":"identity"},
+  "c004": {"path":"contact.phone","labels":["Primary phone","Primary contact direct phone","Contact phone","Telephone","Phone","联系电话","电话"],"format":"phone","transform":"identity"},
+  "a001": {"path":"company.application.service","labels":["Service requested","申请服务"],"format":"choice","choices":{"new":"New","replace":"Replace","increase":"Increase","renewal":"Renewal","other":"Other","新申请":"New","续保":"Renewal"},"transform":"identity"},
+  "a002": {"path":"company.application.coverage","labels":["Bond coverage","担保类型","Bond type"],"format":"choice","choices":{"continuous":"Continuous","single transaction":"Single Transaction"},"transform":"identity"},
+  "a006": {"path":"company.application.effective_date","labels":["Effective date requested","Requested effective date","期望生效日期"],"format":"date","transform":"identity"},
+  "d004": {"path":"company.trade.origin_country","labels":["Commodity 1 country of origin","Commodity 1: country of origin","商品1原产国"],"format":"text","choices":{"美国":"USA","中国":"China"},"transform":"identity"},
+  "d018": {"path":"company.trade.previous_merchandise_value_usd","labels":["Prior 12 months total merchandise value","过去12个月总货值"],"format":"usd","transform":"identity"}
+}

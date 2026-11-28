@@ -8,6 +8,7 @@ const analyzeButton = document.getElementById('analyze-button');
 const uploadStatus = document.getElementById('upload-status');
 const documentsInput = document.getElementById('documents');
 let localToken = null;
+let mode = 'demo';
 
 function node(tag, txt, className) {
   const element = document.createElement(tag);
@@ -23,6 +24,11 @@ function show(data) {
   rows.replaceChildren();
   const hasForm = data.example_only || data.has_form;
   document.getElementById('ocr-evidence').hidden = !data.ocr_demo;
+  const templateSource=document.getElementById('template-source');
+  templateSource.hidden=!data.template_source;
+  templateSource.textContent=data.template_source?'使用模板：'+data.template_source:'';
+  const warnings=document.getElementById('analysis-warnings'); warnings.replaceChildren(); warnings.hidden=!data.warnings?.length;
+  for(const warning of data.warnings||[]) warnings.append(node('li',warning));
   document.getElementById('result-heading').textContent = hasForm ? '填写记录' : '识别记录';
   document.getElementById('rows-caption').textContent = hasForm ? '已填写的字段及其来源' : '已识别的信息及其来源';
   const cards = hasForm ? [[data.example_only ? '示例资料' : '客户资料', data.documents], ['表单字段', data.fields], ['已填写', data.filled], ['留空', data.empty]]
@@ -96,15 +102,51 @@ async function initLocal() {
   try {
     const res = await fetch('/api/capabilities', {cache:'no-store'});
     const caps = await res.json();
-    if (!caps.local_upload || !caps.token) return;
+    if(caps.cloud_test_upload){
+      mode='cloud';
+      document.getElementById('mode-tag').textContent='在线测试上传';
+      document.getElementById('intro').textContent='上传自己的测试 PDF 或 ZIP，自动 OCR、提取信息、生成档案与可编辑 PDF。';
+      document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请使用本机网页。'));
+      document.getElementById('upload-shortcut').hidden=false;
+      document.getElementById('upload-mode').textContent='服务器自动分析';
+      document.getElementById('upload-heading').textContent='上传测试 PDF 或 ZIP';
+      document.getElementById('upload-description').textContent='支持不同公司、不同布局的文档与压缩包。OCR 和文本识别后，只填写能够从资料确认的内容。';
+      document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 8 份。';
+      document.getElementById('template-hint').textContent='若上传资料包含同款空白表，会自动找到；也可以单独选择。没有模板时，使用内置 166 字段示例模板，非正式申请表。';
+      document.getElementById('consent-wrap').hidden=false;
+      document.getElementById('logout-button').hidden=false;
+      status.textContent='先登录工作区，也可运行公开示例';
+      showCloudLogin(!caps.authenticated);
+      return;
+    }
+    if (!caps.local_upload || !caps.token) {status.textContent='当前仅为演示；在线上传需要部署启用。';return;}
+    mode='local';
     localToken = caps.token;
     document.getElementById('mode-tag').textContent = '本机私密处理';
     document.getElementById('intro').textContent = '上传客户资料，自动识别公司信息并生成有依据的档案与申请草稿。';
     document.getElementById('privacy-note').replaceChildren(node('strong','仅在本机'),node('span','真实资料不会发送到 Render；请妥善下载结果并在使用完毕后清除。'));
     document.getElementById('upload-panel').hidden = false;
+    document.getElementById('upload-shortcut').hidden=false;
     status.textContent = '也可直接运行虚构示例';
   } catch { /* The public page remains usable in demo mode. */ }
 }
+
+function showCloudLogin(required) {
+  document.getElementById('login-panel').hidden=!required;
+  document.getElementById('upload-panel').hidden=required;
+}
+
+document.getElementById('login-form').addEventListener('submit', async event=>{
+  event.preventDefault(); if(mode!=='cloud')return;
+  const input=document.getElementById('access-password'), loginStatus=document.getElementById('login-status'), loginButton=document.getElementById('login-button');
+  loginButton.disabled=true; loginStatus.textContent='正在验证…';
+  try{
+    const res=await fetch('/api/test-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:input.value}),cache:'no-store'});
+    input.value=''; const data=await res.json(); if(!res.ok)throw Error(data.error||'登录失败');
+    loginStatus.textContent=''; showCloudLogin(false);
+  }catch(error){loginStatus.textContent=error.message||'登录失败。';}
+  finally{loginButton.disabled=false;}
+});
 
 documentsInput.addEventListener('change', () => {
   const files = [...documentsInput.files];
@@ -114,11 +156,12 @@ documentsInput.addEventListener('change', () => {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (!localToken) return;
+  if (mode==='demo'||(mode==='local'&&!localToken)) return;
   const files = [...documentsInput.files];
   const template = document.getElementById('template').files[0];
   if (!files.length) {uploadStatus.textContent = '请先选择资料。'; return;}
-  if (files.length > 30 || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > 39 * 1048576) {
+  if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准上云。';return;}
+  if (files.length > (mode==='cloud'?8:30) || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
   const data = new FormData();
@@ -127,9 +170,10 @@ form.addEventListener('submit', async event => {
   data.append('role',document.getElementById('role').value);
   analyzeButton.disabled = button.disabled = true;
   result.hidden = true;
-  uploadStatus.textContent = '正在本机识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…';
+  uploadStatus.textContent = `正在${mode==='cloud'?'服务器':'本机'}识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…`;
   try {
-    const response = await fetch('/api/analyze',{method:'POST', headers:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
+    const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':'test-only'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
+    if(mode==='cloud'&&response.status===401){showCloudLogin(true);document.getElementById('login-status').textContent='会话已到期，请重新登录。';throw Error('请重新登录。');}
     const info = await response.json();
     if (!response.ok) throw new Error(info.error || '分析失败，请重试。');
     show(info);
@@ -141,14 +185,19 @@ form.addEventListener('submit', async event => {
 
 document.getElementById('clear-result').addEventListener('click',async()=>{
   try {
-    const res=await fetch('/api/clear',{method:'POST',headers:{'X-Bond-Token':localToken}});
+    const res=await fetch('/api/clear',{method:'POST',headers:mode==='local'?{'X-Bond-Token':localToken}:{}});
     if(!res.ok) throw Error();
     result.hidden=true;
     for(const id of ['rows','file-rows','missing-rows','report-links']) document.getElementById(id).replaceChildren();
     form.reset();
     document.getElementById('selected-files').textContent='已清除，可以重新选择资料。';
-    uploadStatus.textContent='本机服务中的本次分析结果已清除；已下载的文件由你自行保管。';
+    uploadStatus.textContent='本次分析结果已清除；已下载的文件由你自行保管。';
   } catch {uploadStatus.textContent='暂时无法清除，请关闭本机服务。';}
+});
+
+document.getElementById('logout-button').addEventListener('click',async()=>{
+  try{const res=await fetch('/api/test-logout',{method:'POST'});if(!res.ok)throw Error();result.hidden=true;form.reset();for(const id of ['rows','file-rows','missing-rows','report-links'])document.getElementById(id).replaceChildren();uploadStatus.textContent='';showCloudLogin(true);}
+  catch{uploadStatus.textContent='退出失败，请刷新页面。';}
 });
 
 initLocal();

@@ -24,17 +24,20 @@ def synthetic_image():
     return buf.getvalue()
 
 
-def recognize_demo_image():
+def make_cpu_ocr():
     import cv2
     from rapidocr_onnxruntime import RapidOCR
 
     # Avoid excessive thread allocation on a small CPU instance. The package's
     # included ONNX weights are resolved locally, never fetched at request time.
     cv2.setNumThreads(1)
-    reader = LocalReader()
-    reader.ocr = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1,
-                          det_limit_side_len=640, det_limit_type='max',
-                          det_use_cuda=False, cls_use_cuda=False, rec_use_cuda=False)
+    return RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1,
+                    det_limit_side_len=640, det_limit_type='max',
+                    det_use_cuda=False, cls_use_cuda=False, rec_use_cuda=False)
+
+
+def recognize_demo_image():
+    reader = LocalReader(ocr_factory=make_cpu_ocr)
     img = synthetic_image()
     doc = reader.read('sample/business_profile.png', img, None)
     if doc.status != 'success' or not any(p.method == 'OCR' and p.lines for p in doc.pages):

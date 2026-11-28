@@ -13,3 +13,5 @@ services:
         value: '1'
       - key: OPENBLAS_NUM_THREADS
         value: '1'
+      - key: BOND_TEST_UPLOAD_PASSWORD
+        generateValue: true
