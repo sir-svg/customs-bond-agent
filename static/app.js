@@ -112,7 +112,7 @@ async function initLocal() {
       document.getElementById('upload-mode').textContent='服务器自动分析';
       document.getElementById('upload-heading').textContent='上传测试 PDF 或 ZIP';
       document.getElementById('upload-description').textContent='支持不同公司、不同布局的文档与压缩包。OCR 和文本识别后，只填写能够从资料确认的内容。';
-      document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 8 份。';
+      document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 20 份、合计 24 MB。';
       document.getElementById('template-hint').textContent='若上传资料包含同款空白表，会自动找到；也可以单独选择。没有模板时，使用内置 166 字段示例模板，非正式申请表。';
       document.getElementById('consent-wrap').hidden=false;
       document.getElementById('logout-button').hidden=false;
@@ -169,7 +169,7 @@ form.addEventListener('submit', async event => {
   const template = document.getElementById('template').files[0];
   if (!files.length) {uploadStatus.textContent = '请先选择资料。'; return;}
   if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准上云。';return;}
-  if (files.length > (mode==='cloud'?8:30) || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > (mode==='cloud'?11:39) * 1048576) {
+  if (files.length > (mode==='cloud'?20:30) || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
   const data = new FormData();

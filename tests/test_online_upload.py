@@ -99,5 +99,18 @@ class OnlineUploadTests(unittest.TestCase):
             status=json.loads(self.call('/api/capabilities')['body'])
             self.assertFalse(status['cloud_test_upload']);self.assertEqual(status['cloud_config_status'],'password_missing')
 
+    def test_online_zip_accepts_10_documents_and_reports_count_limit(self):
+        from local_upload import expand_files, UploadError
+        def bundle(count):
+            stream=io.BytesIO()
+            with ZipFile(stream,'w') as z:
+                for i in range(count):
+                    z.writestr(f'sample-{i}.txt',b'Fictional test document')
+                z.writestr('__MACOSX/._sample-0.txt',b'ignore')
+            return stream.getvalue()
+        self.assertEqual(len(expand_files([('test.zip',bundle(10))],cloud_test=True)),10)
+        with self.assertRaisesRegex(UploadError,'超过 20 份'):
+            expand_files([('test.zip',bundle(21))],cloud_test=True)
+
 
 if __name__=='__main__':unittest.main()

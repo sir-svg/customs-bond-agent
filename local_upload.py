@@ -32,7 +32,7 @@ MAX_RESULT_AGE = 20 * 60
 CLOUD_REQUEST = 12 * 1024 * 1024
 CLOUD_MAX_FILE = 8 * 1024 * 1024
 CLOUD_EXPANDED = 24 * 1024 * 1024
-CLOUD_FILES = 8
+CLOUD_FILES = 20
 ROLES = {'Importer', 'Broker', 'Warehouse', 'Carrier', 'Other'}
 
 # Library diagnostics may print excerpts of malformed files; never log them.
@@ -118,8 +118,12 @@ def expand_files(uploads, cloud_test=False):
     def add(name, data):
         nonlocal total
         total += len(data)
-        if len(data) > max_file or total > max_expanded or len(items) >= max_files:
-            raise UploadError(f'展开后最多 {max_files} 份资料、单份 {max_file // 1048576} MB、总共 {max_expanded // 1048576} MB。')
+        if len(items) >= max_files:
+            raise UploadError(f'有效资料超过 {max_files} 份，请拆分压缩包后重试。')
+        if len(data) > max_file:
+            raise UploadError(f'单份资料超过 {max_file // 1048576} MB，请缩小文件后重试。')
+        if total > max_expanded:
+            raise UploadError(f'全部资料展开后超过 {max_expanded // 1048576} MB，请拆分压缩包后重试。')
         # Keep source identity unambiguous when two uploads share a name.
         candidate, idx = name, 2
         p = PurePosixPath(name)
@@ -146,8 +150,12 @@ def expand_files(uploads, cloud_test=False):
                             continue
                         if info.flag_bits & 1:
                             raise UploadError('不支持加密 ZIP，请先在本地解压。')
-                        if info.file_size > max_file or total + info.file_size > max_expanded or len(items) >= max_files:
-                            raise UploadError('ZIP 展开后超出大小或数量限制。')
+                        if len(items) >= max_files:
+                            raise UploadError(f'ZIP 展开后的有效资料超过 {max_files} 份，请拆分压缩包后重试。')
+                        if info.file_size > max_file:
+                            raise UploadError(f'ZIP 内单份资料超过 {max_file // 1048576} MB，请缩小文件后重试。')
+                        if total + info.file_size > max_expanded:
+                            raise UploadError(f'ZIP 展开后的资料合计超过 {max_expanded // 1048576} MB，请拆分压缩包后重试。')
                         with z.open(info) as stream:
                             expanded = stream.read(max_file + 1)
                         if len(expanded) > max_file:
