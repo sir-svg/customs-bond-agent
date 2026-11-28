@@ -5,11 +5,13 @@ import argparse
 import io
 import json
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from wsgiref.simple_server import make_server
+import sys
+from wsgiref.simple_server import make_server, WSGIRequestHandler
 
 import pymupdf as fitz
 from pypdf import PdfReader, PdfWriter
@@ -22,6 +24,9 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / 'static'
 LOCK = Lock()
 CACHE = None
+LOCAL_UPLOAD = False
+LOCAL_TOKEN = secrets.token_urlsafe(32)
+LOCAL_RESULTS = None
 PAGE_GROUPS = (
     (('a', 1, 12), ('b', 1, 2)), (('b', 3, 20),), (('b', 21, 25), ('c', 1, 10)),
     (('c', 11, 20), ('d', 1, 5)), (('d', 6, 23),), (('d', 24, 29), ('e', 1, 10)),
@@ -170,6 +175,39 @@ def app(environ, start_response):
         start_response(code, headers + list(extra))
         return [data if method != 'HEAD' else b'']
 
+    host = environ.get('HTTP_HOST', '')
+    if LOCAL_UPLOAD and host not in (f'127.0.0.1:{os.environ.get("PORT", "8000")}', f'localhost:{os.environ.get("PORT", "8000")}'):
+        return respond('403 Forbidden', 'text/plain; charset=utf-8', b'Local access only.')
+    if route == '/api/capabilities' and method in ('GET', 'HEAD'):
+        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None}))
+    if route in ('/api/analyze', '/api/clear') and LOCAL_UPLOAD and method == 'POST':
+        if (environ.get('HTTP_ORIGIN') != 'http://' + host or
+                not secrets.compare_digest(environ.get('HTTP_X_BOND_TOKEN', ''), LOCAL_TOKEN)):
+            return respond('403 Forbidden', 'application/json; charset=utf-8', json_bytes({'error': '请在本机网页重新打开并操作。'}))
+        from local_upload import UploadError, analyze, parse_multipart
+        if route == '/api/clear':
+            LOCAL_RESULTS.clear()
+            return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'cleared': True}))
+        try:
+            uploads, template, role = parse_multipart(environ)
+            info, files = analyze(uploads, template, role)
+            token = LOCAL_RESULTS.put(files)
+            info.update({'download_base': '/local-result/' + token + '/', 'downloads': list(files)})
+            return respond('200 OK', 'application/json; charset=utf-8', json_bytes(info))
+        except UploadError as e:
+            return respond('400 Bad Request', 'application/json; charset=utf-8', json_bytes({'error': str(e)}))
+        except Exception:
+            # Never include source text, exception details or customer values in logs.
+            return respond('500 Internal Server Error', 'application/json; charset=utf-8', json_bytes({'error': '本地分析失败。请检查资料类型、PDF 模板和本地依赖。'}))
+    if route.startswith('/local-result/') and LOCAL_UPLOAD and method in ('GET', 'HEAD'):
+        parts = route.removeprefix('/local-result/').split('/')
+        if len(parts) == 2:
+            token, name = parts
+            data = LOCAL_RESULTS.get(token, name)
+            if data is not None:
+                mime = 'application/pdf' if name.endswith('.pdf') else 'application/json; charset=utf-8'
+                return respond('200 OK', mime, data, [('Content-Disposition', f'attachment; filename="{name}"')])
+        return respond('404 Not Found', 'text/plain; charset=utf-8', b'Result expired or cleared.')
     if method not in ('GET', 'HEAD'):
         return respond('405 Method Not Allowed', 'text/plain; charset=utf-8', b'Public demo is read-only.', [('Allow', 'GET, HEAD')])
     if route == '/healthz':
@@ -187,8 +225,21 @@ def app(environ, start_response):
     return respond('404 Not Found', 'text/plain; charset=utf-8', b'Not found.')
 
 
-if __name__ == '__main__':
+def serve_local():
+    global LOCAL_UPLOAD, LOCAL_RESULTS
+    from local_upload import ResultStore
+    LOCAL_UPLOAD, LOCAL_RESULTS = True, ResultStore()
     port = int(os.environ.get('PORT', '8000'))
-    print(f'Demo: http://127.0.0.1:{port}', flush=True)
-    with make_server('127.0.0.1', port, app) as server:
+    print(f'Local upload workspace: http://127.0.0.1:{port}', flush=True)
+    class QuietHandler(WSGIRequestHandler):
+        def log_message(self, *args):
+            pass
+    with make_server('127.0.0.1', port, app, handler_class=QuietHandler) as server:
+        if '--open-browser' in sys.argv:
+            import webbrowser
+            webbrowser.open(f'http://127.0.0.1:{port}/')
         server.serve_forever()
+
+
+if __name__ == '__main__':
+    serve_local()

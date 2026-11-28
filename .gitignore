@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .bond-demo-*/
+.bond-upload-*/
 .env
 .env.*
 output/

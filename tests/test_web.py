@@ -22,13 +22,17 @@ class WebDemoTests(unittest.TestCase):
         html = call()
         self.assertEqual(html['status'], '200 OK')
         self.assertIn('运行虚构示例'.encode(), html['body'])
-        self.assertNotIn(b'type="file"', html['body'])
+        self.assertIn(b'id="upload-panel"', html['body'])
+        caps = json.loads(call('/api/capabilities')['body'])
+        self.assertFalse(caps['local_upload'])
+        self.assertIsNone(caps['token'])
         for endpoint in ('/style.css', '/app.js', '/healthz'):
             self.assertEqual(call(endpoint)['status'], '200 OK')
         self.assertIn('self', html['headers']['Content-Security-Policy'])
 
     def test_no_upload_or_arbitrary_file_access(self):
         self.assertEqual(call('/api/demo', 'POST')['status'], '405 Method Not Allowed')
+        self.assertEqual(call('/api/analyze', 'POST')['status'], '405 Method Not Allowed')
         self.assertEqual(call('/download/../main.py')['status'], '404 Not Found')
         self.assertEqual(call('/healthz', 'HEAD')['body'], b'')
 

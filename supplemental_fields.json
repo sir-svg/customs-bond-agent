@@ -1,0 +1,9 @@
+{
+  "a004": {"path":"company.application.requested_limit_usd","labels":["申请保额","保额(美元)","Requested bond limit","Requested bond limit (USD)"],"format":"usd"},
+  "b008": {"path":"company.business_activity","labels":["主要经营业务","经营业务","Business activity","Business activity or industry"],"format":"text"},
+  "b022": {"path":"company.actual_operation_country","labels":["实际经营国家","实际运营国家","Country where company actually operates"],"format":"text","choices":{"美国":"USA","中国":"China"}},
+  "b023": {"path":"company.nonresident_importer","labels":["是否为非美国居民进口商","Nonresident importer"],"format":"choice","choices":{"yes":"Yes","y":"Yes","是":"Yes","no":"No","n":"No","否":"No"}},
+  "d001": {"path":"company.trade.primary_merchandise","labels":["进口商品","主要进口产品类别","主要进口商品","Primary merchandise"],"format":"text","choices":{"电子配件":"Electronic accessories","服装":"Clothing"}},
+  "d016": {"path":"company.trade.shipment_mode","labels":["运输方式","Shipment modes","Shipment mode"],"format":"choice","choices":{"ocean":"Ocean","海运":"Ocean","air":"Air","空运":"Air","truck":"Truck","陆运":"Truck","express":"Express","快递":"Express"}},
+  "d017": {"path":"company.trade.import_frequency","labels":["预计进口频率","Estimated import frequency"],"format":"text"}
+}

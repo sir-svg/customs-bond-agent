@@ -3,6 +3,11 @@
 const button = document.getElementById('run');
 const status = document.getElementById('status');
 const result = document.getElementById('result');
+const form = document.getElementById('upload-form');
+const analyzeButton = document.getElementById('analyze-button');
+const uploadStatus = document.getElementById('upload-status');
+const documentsInput = document.getElementById('documents');
+let localToken = null;
 
 function node(tag, txt, className) {
   const element = document.createElement(tag);
@@ -16,7 +21,12 @@ function show(data) {
   const rows = document.getElementById('rows');
   stats.replaceChildren();
   rows.replaceChildren();
-  for (const [label, number] of [['示例资料', data.documents], ['表单字段', data.fields], ['已填写', data.filled], ['留空', data.empty]]) {
+  const hasForm = data.example_only || data.has_form;
+  document.getElementById('result-heading').textContent = hasForm ? '填写记录' : '识别记录';
+  document.getElementById('rows-caption').textContent = hasForm ? '已填写的字段及其来源' : '已识别的信息及其来源';
+  const cards = hasForm ? [[data.example_only ? '示例资料' : '客户资料', data.documents], ['表单字段', data.fields], ['已填写', data.filled], ['留空', data.empty]]
+    : [['客户资料', data.documents], ['成功处理', data.successful], ['识别信息', data.recognized], ['耗时（秒）', data.elapsed_seconds]];
+  for (const [label, number] of cards) {
     const card = node('div', undefined, 'stat');
     card.append(node('strong', number), node('span', label));
     stats.append(card);
@@ -27,10 +37,41 @@ function show(data) {
     name.append(node('small', row.field_id));
     const value = node('td', row.value);
     if (row.derived) value.append(node('span', '由规则计算', 'badge'));
-    const sources = [...new Set(row.source.map(item => item.file.replace('sample/', '')))].join('、');
+    const sources = [...new Set(row.source.map(item => `${item.file.replace('sample/', '')}${item.page ? ` · 第 ${item.page} 页` : ''}`))].join('、');
     tr.append(name, value, node('td', sources));
     rows.append(tr);
   }
+  const pdf = document.getElementById('pdf-download');
+  const base = data.download_base || '/download/';
+  pdf.hidden = !hasForm;
+  pdf.href = base + 'form.pdf';
+  pdf.textContent = data.example_only ? '下载示例 PDF ↓' : '下载填写后 PDF ↓';
+  const links = document.getElementById('report-links');
+  links.replaceChildren();
+  const names = {'company_profile.json':'公司档案','analysis.json':'识别报告','filled.json':'已填报告','empty.json':'留空原因'};
+  for (const [file,label] of Object.entries(names)) {
+    if (data.example_only ? file === 'analysis.json' : !data.downloads.includes(file)) continue;
+    const item = node('li'), link = node('a', label + ' ↓');
+    link.href = base + file; link.download = ''; item.append(link); links.append(item);
+  }
+  const fileRows = document.getElementById('file-rows'); fileRows.replaceChildren();
+  document.getElementById('file-results').hidden = !data.files;
+  const types={formation_articles:'公司章程',filing_notice:'州登记通知',ein_notice:'税号证明',ssn_record:'身份信息记录',
+    contact_record:'联系信息',passport:'护照',driver_license:'驾照',street_view:'街景',address_verification:'地址查验',
+    portrait:'照片',other_text:'其他文字资料',other_pdf:'其他 PDF',other_image:'其他图片',unreadable_or_too_large:'无法读取或超限'};
+  const methods={PDF_TEXT:'直接读文字',OCR:'本地 OCR',TXT:'文本读取',not_parsed:'未识别'};
+  for (const file of data.files || []) {
+    const tr = node('tr');
+    const method=file.method.split('+').map(x=>methods[x]||x).join(' + ');
+    tr.append(node('td',file.file),node('td',`${types[file.type]||file.type} · ${method}`),node('td',file.status === 'success' ? '成功' : '未成功读取'));
+    fileRows.append(tr);
+  }
+  const missing = document.getElementById('missing-panel'), missingRows = document.getElementById('missing-rows');
+  missingRows.replaceChildren(); missing.hidden = !data.missing?.length; missing.open = false;
+  for (const item of data.missing || []) {
+    const tr = node('tr'); tr.append(node('td',item.field_id),node('td',item.label),node('td',item.reason)); missingRows.append(tr);
+  }
+  document.getElementById('clear-result').hidden = data.example_only;
   result.hidden = false;
 }
 
@@ -49,3 +90,64 @@ button.addEventListener('click', async () => {
     button.disabled = false;
   }
 });
+
+async function initLocal() {
+  try {
+    const res = await fetch('/api/capabilities', {cache:'no-store'});
+    const caps = await res.json();
+    if (!caps.local_upload || !caps.token) return;
+    localToken = caps.token;
+    document.getElementById('mode-tag').textContent = '本机私密处理';
+    document.getElementById('intro').textContent = '上传客户资料，自动识别公司信息并生成有依据的档案与申请草稿。';
+    document.getElementById('privacy-note').replaceChildren(node('strong','仅在本机'),node('span','真实资料不会发送到 Render；请妥善下载结果并在使用完毕后清除。'));
+    document.getElementById('upload-panel').hidden = false;
+    status.textContent = '也可直接运行虚构示例';
+  } catch { /* The public page remains usable in demo mode. */ }
+}
+
+documentsInput.addEventListener('change', () => {
+  const files = [...documentsInput.files];
+  const bytes = files.reduce((total, f) => total + f.size, 0);
+  document.getElementById('selected-files').textContent = `${files.length} 份资料，合计 ${(bytes / 1048576).toFixed(1)} MB。请确认文件所含信息允许本机分析。`;
+});
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!localToken) return;
+  const files = [...documentsInput.files];
+  const template = document.getElementById('template').files[0];
+  if (!files.length) {uploadStatus.textContent = '请先选择资料。'; return;}
+  if (files.length > 30 || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > 39 * 1048576) {
+    uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
+  }
+  const data = new FormData();
+  for (const file of files) data.append('documents', file);
+  if (template) data.append('template', template);
+  data.append('role',document.getElementById('role').value);
+  analyzeButton.disabled = button.disabled = true;
+  result.hidden = true;
+  uploadStatus.textContent = '正在本机识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…';
+  try {
+    const response = await fetch('/api/analyze',{method:'POST', headers:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
+    const info = await response.json();
+    if (!response.ok) throw new Error(info.error || '分析失败，请重试。');
+    show(info);
+    uploadStatus.textContent = `分析完成 · ${info.successful}/${info.documents} 份资料 · ${info.elapsed_seconds} 秒。请下载需要保留的结果。`;
+    result.scrollIntoView({behavior:'smooth',block:'start'});
+  } catch(error) {uploadStatus.textContent = error.message || '本机服务不可用，请重新打开。';}
+  finally {analyzeButton.disabled = button.disabled = false;}
+});
+
+document.getElementById('clear-result').addEventListener('click',async()=>{
+  try {
+    const res=await fetch('/api/clear',{method:'POST',headers:{'X-Bond-Token':localToken}});
+    if(!res.ok) throw Error();
+    result.hidden=true;
+    for(const id of ['rows','file-rows','missing-rows','report-links']) document.getElementById(id).replaceChildren();
+    form.reset();
+    document.getElementById('selected-files').textContent='已清除，可以重新选择资料。';
+    uploadStatus.textContent='本机服务中的本次分析结果已清除；已下载的文件由你自行保管。';
+  } catch {uploadStatus.textContent='暂时无法清除，请关闭本机服务。';}
+});
+
+initLocal();
