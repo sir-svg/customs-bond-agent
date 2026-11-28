@@ -25,15 +25,16 @@ class OnlineUploadTests(unittest.TestCase):
     def tearDown(self):
         ACCESS.clear();self.env.stop()
 
-    def call(self,path,method='GET',parts=(),login=None,origin=None,consent=True,cookie=True,async_request=False,ocr_test=False):
+    def call(self,path,method='GET',parts=(),login=None,origin=None,consent=True,cookie=True,async_request=False,ocr_test=False,screening='on',consent_value=None):
         result={}
         def start(status,headers):result.update(status=status,headers=dict(headers))
         ct,body=multipart(parts)
         if login is not None:
             ct,body='application/json',json.dumps({'password':login}).encode()
         environ={'REQUEST_METHOD':method,'PATH_INFO':path,'HTTP_HOST':self.host,'HTTP_ORIGIN':origin or 'https://'+self.host,
-                 'HTTP_COOKIE':self.cookie if cookie else '', 'HTTP_X_BOND_CONSENT':('synthetic-ocr' if ocr_test else 'test-only') if consent else '',
+                 'HTTP_COOKIE':self.cookie if cookie else '', 'HTTP_X_BOND_CONSENT':(consent_value or ('synthetic-ocr' if ocr_test else 'test-only')) if consent else '',
                  'HTTP_X_BOND_ASYNC':'1' if async_request else '',
+                 'HTTP_X_BOND_SENSITIVE_SCREENING':screening,
                  'CONTENT_LENGTH':str(len(body)),'CONTENT_TYPE':ct,'wsgi.input':io.BytesIO(body)}
         result['body']=b''.join(web.app(environ,start));return result
 
@@ -157,6 +158,30 @@ class OnlineUploadTests(unittest.TestCase):
         with patch.dict(os.environ,{'DEEPSEEK_API_KEY':''}):
             ans=self.call('/api/analyze','POST',parts=self.zip_parts(('profile.png',synthetic_image())))
             self.assertEqual(ans['status'],'400 Bad Request');self.assertIn('DEEPSEEK_API_KEY',json.loads(ans['body'])['error'])
+
+    def test_authorized_screening_off_processes_identity_packet_but_masks_reports(self):
+        from test_commercial_ocr import FAKE
+        from demo_ocr import synthetic_image
+        self.login()
+        # Synthetic placeholders only; never call the real commercial API in tests.
+        packet=self.zip_parts(('business-profile.pdf',self.new_format()),('SSN.txt',b'Example\nPerson\nSSN: 000-00-0000\n'),('passport.jpg',synthetic_image()))
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':'fictional-key-for-test'}),patch('commercial_ocr.DeepSeekOCR._http',return_value=FAKE) as http:
+            self.assertEqual(self.call('/api/analyze','POST',parts=packet,screening='on')['status'],'400 Bad Request')
+            self.assertEqual(self.call('/api/analyze','POST',parts=packet,screening='off')['status'],'400 Bad Request')
+            http.assert_not_called()
+            ans=self.call('/api/analyze','POST',parts=packet,screening='off',consent_value='authorized-sensitive',async_request=True)
+            self.assertEqual(ans['status'],'202 Accepted')
+            for _ in range(100):
+                job=json.loads(self.call('/api/job')['body'])
+                if job['status']!='running':break
+                time.sleep(.05)
+            self.assertEqual(job['status'],'done',job);info=job['result'];self.assertEqual(info['documents'],3)
+            self.assertEqual(info['successful'],3);self.assertEqual(info['sensitive_screening'],'authorized_disabled');self.assertEqual(http.call_count,1)
+            for name in ('company_profile.json','analysis.json','filled.json','empty.json'):
+                raw=self.call('/test-result/'+name)['body'];self.assertNotIn(b'000-00-0000',raw)
+            fields=PdfReader(io.BytesIO(self.call('/test-result/form.pdf')['body'])).get_fields()
+            self.assertFalse(fields['b013'].get('/V'));self.assertFalse(fields['j013'].get('/V'))
+            self.call('/api/clear','POST')
 
 
 if __name__=='__main__':unittest.main()

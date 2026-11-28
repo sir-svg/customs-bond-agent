@@ -1,4 +1,4 @@
-"""Render demo with protected online non-sensitive testing and local uploads."""
+"""Render demo with protected, permission-based online uploads and local uploads."""
 from __future__ import annotations
 
 import argparse
@@ -258,20 +258,26 @@ def app(environ, start_response):
                 return respond('500 Internal Server Error','application/json; charset=utf-8',json_bytes({'error':'商业 OCR 测试失败，请检查接口配置。'}))
             finally:
                 LOCK.release()
-        if environ.get('HTTP_X_BOND_CONSENT')!='test-only':
-            return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':'请确认资料均为虚构或已脱敏且获准上传服务器。'}))
+        screening=environ.get('HTTP_X_BOND_SENSITIVE_SCREENING','on')
+        if screening not in ('on','off'):
+            return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':'敏感信息拦截选项无效。'}))
+        block_sensitive=screening=='on'
+        required_consent='test-only' if block_sensitive else 'authorized-sensitive'
+        if environ.get('HTTP_X_BOND_CONSENT')!=required_consent:
+            message='请确认资料均为虚构或已脱敏且获准上传服务器。' if block_sensitive else '关闭敏感信息拦截前，请确认资料所有人已授权本次向 Render 和 DeepSeek 发送及处理资料。'
+            return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':message}))
         if environ.get('HTTP_X_BOND_ASYNC')=='1':
             from local_upload import UploadError, analyze, parse_multipart
             try:uploads,role=parse_multipart(environ,cloud_test=True)
             except UploadError as e:return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':str(e)}))
-            if not JOBS.start(online_session,lambda:analyze(uploads,role,cloud_test=True),LOCK):return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料。'}))
+            if not JOBS.start(online_session,lambda:analyze(uploads,role,cloud_test=True,block_sensitive=block_sensitive),LOCK):return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料。'}))
             return respond('202 Accepted','application/json; charset=utf-8',json_bytes({'status':'running'}))
         if not LOCK.acquire(blocking=False):
             return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料，请稍后重试。'}))
         try:
             from local_upload import UploadError, analyze, parse_multipart
             uploads,role = parse_multipart(environ,cloud_test=True)
-            info,files=analyze(uploads,role,cloud_test=True)
+            info,files=analyze(uploads,role,cloud_test=True,block_sensitive=block_sensitive)
             if not ACCESS.put(online_session,files):
                 return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'会话已过期，请重新登录。'}))
             info.update({'download_base':'/test-result/','downloads':list(files)})

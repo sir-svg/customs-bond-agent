@@ -1,7 +1,7 @@
 'use strict';
 
 // Inspect only the ZIP directory metadata on the device; no upload or extraction.
-async function checkTestZip(file) {
+async function checkTestZip(file, screenSensitive=true) {
   const maxTail = 65557;
   if (file.size < 22) throw new Error('ZIP 文件不完整，请重新选择。');
   const tail = await file.slice(Math.max(0,file.size-maxTail)).arrayBuffer();
@@ -31,7 +31,7 @@ async function checkTestZip(file) {
     const parts=name.split('/');
     if(name.endsWith('/')||parts.some(p=>p==='__MACOSX'||p==='.DS_Store'||p.startsWith('._')))continue;
     if(flags&1)throw new Error('线上不支持加密 ZIP，请在本机处理。');
-    if(forbidden.test(parts.at(-1)||''))throw new Error('ZIP 内可能含有证件或敏感身份资料。文件未发送，请使用本机网页分析。');
+    if(screenSensitive&&forbidden.test(parts.at(-1)||''))throw new Error('ZIP 内可能含有证件或敏感身份资料。文件未发送。请使用本机分析，或在取得授权后关闭敏感信息拦截并重新确认。');
   }
 }
 

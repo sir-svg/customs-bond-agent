@@ -316,7 +316,7 @@ def preflight_readable_text(items):
             reject_sensitive_text(text)
 
 
-def analyze(uploads, role, cloud_test=False):
+def analyze(uploads, role, cloud_test=False, block_sensitive=True):
     mapping = load_mapping(ROOT / 'field_mapping.json')
     template = read_template()
     validate_template(PdfReader(io.BytesIO(template)), mapping)
@@ -329,12 +329,13 @@ def analyze(uploads, role, cloud_test=False):
         reader = LocalReader(image_ocr=DeepSeekOCR().recognize,ocr_engine=ENGINE)
     else:
         reader = LocalReader()
-    warnings=[]
+    warnings=['本次已根据上传者的明确授权关闭敏感信息拦截；生成的 PDF 和档案可能含敏感信息，请妥善保管并在下载后清除。'] if cloud_test and not block_sensitive else []
     items=[]
     expanded=expand_files(uploads,cloud_test)
     if cloud_test:
-        reject_sensitive_filenames(expanded)
-        preflight_readable_text(expanded)
+        if block_sensitive:
+            reject_sensitive_filenames(expanded)
+            preflight_readable_text(expanded)
         # Text/ordinary PDF inputs are checked before image OCR, avoiding expensive
         # recognition when a test packet is already known to contain sensitive data.
         expanded.sort(key=lambda item: 0 if PurePosixPath(item[0]).suffix.lower() in ('.txt','.pdf') else 1)
@@ -355,11 +356,12 @@ def analyze(uploads, role, cloud_test=False):
         if cloud_test:
             if doc.error in ERRORS:
                 raise UploadError(ERRORS[doc.error])
-            reject_sensitive_online([doc])
+            if block_sensitive:
+                reject_sensitive_online([doc])
         documents.append(doc)
     if not any(d.status == 'success' for d in documents):
         raise UploadError('没有可读取的资料，请检查文件格式或文件是否完整。')
-    if cloud_test:
+    if cloud_test and block_sensitive:
         reject_sensitive_online(documents)
     args = argparse.Namespace(import_role=role, include_ssn=False, confirm_signer=False,
                               run_date=datetime.now(timezone(timedelta(hours=8))).date().isoformat())
@@ -369,10 +371,11 @@ def analyze(uploads, role, cloud_test=False):
     add_generic_fields(archive,documents,mapping)
     rows = profile_rows(archive)
     meta = [d.metadata() for d in documents]
-    downloads = {'company_profile.json': pack_json(archive.safe_copy()), 'analysis.json': pack_json({'documents': meta, 'rows': rows})}
+    screening = 'enabled' if cloud_test and block_sensitive else 'authorized_disabled' if cloud_test else 'local'
+    downloads = {'company_profile.json': pack_json(archive.safe_copy()), 'analysis.json': pack_json({'documents': meta, 'rows': rows, 'sensitive_screening':screening})}
     info = {'example_only': False, 'documents': len(documents), 'successful': sum(d.status == 'success' for d in documents),
             'files': meta, 'recognized': len(rows), 'has_form': True, 'rows': rows,
-            'elapsed_seconds': 0, 'derived': 0, 'warnings': warnings}
+            'elapsed_seconds': 0, 'derived': 0, 'warnings': warnings,'sensitive_screening':screening}
     with TemporaryDirectory(prefix='.bond-upload-', dir=ROOT) as tmp:
         blank, pdf = Path(tmp) / 'template.pdf', Path(tmp) / 'filled.pdf'
         blank.write_bytes(template)

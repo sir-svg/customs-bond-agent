@@ -21,6 +21,10 @@ test('identity filenames block network upload before OCR',async()=>{
   await assert.rejects(checkTestZip(zipDirectory(['business-profile.pdf','identity/护照.jpg'])),/未发送/);
   await assert.rejects(checkTestZip(zipDirectory(['SSN-record.txt'])),/未发送/);
 });
+test('authorized mode disables only sensitive-name screening',async()=>{
+  await checkTestZip(zipDirectory(['profile.pdf','identity/护照.jpg','SSN-record.txt']),false);
+  await assert.rejects(checkTestZip(new Blob(['not a zip']),false),/不完整/);
+});
 test('malformed ZIP is reported clearly',async()=>{
   await assert.rejects(checkTestZip(new Blob(['not a zip'])),/不完整/);
 });

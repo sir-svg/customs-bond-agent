@@ -1,4 +1,4 @@
-"""Password-protected, short-lived single-user online TEST upload sessions."""
+"""Password-protected, short-lived single-user online upload sessions."""
 from __future__ import annotations
 
 import json

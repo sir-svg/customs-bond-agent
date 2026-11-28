@@ -106,17 +106,19 @@ async function initLocal() {
     if(caps.cloud_test_upload){
       mode='cloud';
       document.getElementById('setup-panel').hidden=true;
-      document.getElementById('mode-tag').textContent='在线测试上传';
+      document.getElementById('mode-tag').textContent='受保护的在线上传';
       document.getElementById('intro').textContent='上传客户资料 ZIP，自动 OCR、提取信息、生成档案与原版可编辑 PDF。';
-      const privacyText=node('span','文件会发往 Render，图片和扫描页还会发往 DeepSeek OCR；仅用于虚构或已脱敏且获准上传的资料。真实客户敏感资料请先启动本机程序，再 ');
+      const privacyText=node('span','文件会发往 Render，图片和扫描页还会发往 DeepSeek OCR。默认拦截敏感资料；取得资料所有人授权后可关闭。也可以启动本机程序，');
       const localLink=node('a','打开本机上传网页');localLink.href='http://127.0.0.1:8000/';privacyText.append(localLink,'。');
-      document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),privacyText);
+      document.getElementById('privacy-note').replaceChildren(node('strong','授权上传'),privacyText);
       document.getElementById('upload-shortcut').hidden=false;
       document.getElementById('upload-mode').textContent='服务器自动分析';
-      document.getElementById('upload-heading').textContent='上传测试资料 ZIP';
+      document.getElementById('upload-heading').textContent='上传客户资料 ZIP';
       document.getElementById('upload-description').textContent='只需上传一个 ZIP。系统读取压缩包里的 PDF、图片和 TXT，然后使用固定原版申请表输出结果。';
       document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 20 份、合计 24 MB。';
       document.getElementById('consent-wrap').hidden=false;
+      document.getElementById('screening-wrap').hidden=false;
+      updateConsentMode();
       document.getElementById('ocr-provider-panel').hidden=false;
       document.getElementById('ocr-provider-status').textContent=caps.commercial_ocr_configured?'DeepSeek OCR 已设置。普通文字 PDF 不消耗 OCR 调用；图片或扫描页按次/页收费。':'尚未设置 DEEPSEEK_API_KEY。请从 Render 的 Environment 添加你的密钥后部署；文字 PDF 仍可直接分析。';
       document.getElementById('ocr-test-panel').hidden=false;
@@ -149,6 +151,18 @@ function showCloudLogin(required) {
   document.getElementById('login-panel').hidden=!required;
   document.getElementById('upload-panel').hidden=required;
 }
+
+function updateConsentMode(){
+  const screening=document.getElementById('sensitive-screening').checked;
+  document.getElementById('screening-hint').textContent=screening?'开启时会拦截疑似敏感身份和证件信息。':'关闭后，不再因为敏感信息拒绝解析；文件会发送至 Render，图片及扫描页会发送至 DeepSeek。';
+  document.getElementById('consent-text').textContent=screening?'我确认所有文件均为虚构或已脱敏且获准传到 Render 及 DeepSeek；图片或扫描页可能产生 OCR 费用。':'我确认资料所有人已明确授权本次向 Render 和 DeepSeek 发送及处理包含敏感信息的资料；我了解商业 OCR 可能产生费用。';
+  document.getElementById('test-consent').checked=false;
+  if(documentsInput.files.length){
+    const size=(documentsInput.files[0].size/1048576).toFixed(1);
+    document.getElementById('selected-files').textContent=`已选择 1 份 ZIP，${size} MB。${screening?'已开启敏感信息拦截。':'敏感信息拦截已关闭，请确认本次上传授权。'}`;
+  }
+}
+document.getElementById('sensitive-screening').addEventListener('change',updateConsentMode);
 
 async function waitForCloudJob(label) {
   for(let i=0;i<360;i++){
@@ -191,7 +205,9 @@ document.getElementById('login-form').addEventListener('submit', async event=>{
 documentsInput.addEventListener('change', () => {
   const files = [...documentsInput.files];
   const bytes = files.reduce((total, f) => total + f.size, 0);
-  document.getElementById('selected-files').textContent = `${files.length} 份资料，合计 ${(bytes / 1048576).toFixed(1)} MB。${mode==='cloud'?'线上文件将发往 Render，请先彻底脱敏。':'真实资料仅在本机分析。'}`;
+  const screening=document.getElementById('sensitive-screening').checked;
+  document.getElementById('selected-files').textContent = `${files.length} 份资料，合计 ${(bytes / 1048576).toFixed(1)} MB。${mode==='cloud'?(screening?'已开启敏感信息拦截。':'已关闭敏感信息拦截，请确认本次上传授权。'):'真实资料仅在本机分析。'}`;
+  if(mode==='cloud')document.getElementById('test-consent').checked=false;
 });
 
 form.addEventListener('submit', async event => {
@@ -199,7 +215,8 @@ form.addEventListener('submit', async event => {
   if (mode==='demo'||(mode==='local'&&!localToken)) return;
   const files = [...documentsInput.files];
   if (files.length!==1 || !files[0].name.toLowerCase().endsWith('.zip')) {uploadStatus.textContent = '请选择一个 ZIP 压缩包。'; return;}
-  if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准发送至 Render 与 DeepSeek。';return;}
+  const screenSensitive=document.getElementById('sensitive-screening').checked;
+  if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent=screenSensitive?'请先确认资料已脱敏且获准发送至 Render 与 DeepSeek。':'请先确认已取得资料所有人授权。';return;}
   if (files[0].size > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
@@ -208,13 +225,13 @@ form.addEventListener('submit', async event => {
   try {
     if(mode==='cloud'){
       uploadStatus.textContent='正在本机检查 ZIP 文件目录，尚未上传…';
-      await checkTestZip(files[0]);
+      await checkTestZip(files[0],screenSensitive);
     }
     const data = new FormData();
     for (const file of files) data.append('documents', file);
     data.append('role',document.getElementById('role').value);
     uploadStatus.textContent = `正在${mode==='cloud'?'服务器':'本机'}识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…`;
-    const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':'test-only','X-Bond-Async':'1'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
+    const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':screenSensitive?'test-only':'authorized-sensitive','X-Bond-Sensitive-Screening':screenSensitive?'on':'off','X-Bond-Async':'1'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
     if(mode==='cloud'&&response.status===401){showCloudLogin(true);document.getElementById('login-status').textContent='会话已到期，请重新登录。';throw Error('请重新登录。');}
     let info = await readServiceJson(response);
     if (!response.ok) throw new Error(info.error || '分析失败，请重试。');
@@ -233,13 +250,14 @@ document.getElementById('clear-result').addEventListener('click',async()=>{
     result.hidden=true;
     for(const id of ['rows','file-rows','missing-rows','report-links']) document.getElementById(id).replaceChildren();
     form.reset();
+    if(mode==='cloud')updateConsentMode();
     document.getElementById('selected-files').textContent='已清除，可以重新选择资料。';
     uploadStatus.textContent='本次分析结果已清除；已下载的文件由你自行保管。';
   } catch {uploadStatus.textContent='暂时无法清除，请关闭本机服务。';}
 });
 
 document.getElementById('logout-button').addEventListener('click',async()=>{
-  try{const res=await fetch('/api/test-logout',{method:'POST'});if(!res.ok)throw Error();result.hidden=true;form.reset();for(const id of ['rows','file-rows','missing-rows','report-links'])document.getElementById(id).replaceChildren();uploadStatus.textContent='';showCloudLogin(true);}
+  try{const res=await fetch('/api/test-logout',{method:'POST'});if(!res.ok)throw Error();result.hidden=true;form.reset();updateConsentMode();for(const id of ['rows','file-rows','missing-rows','report-links'])document.getElementById(id).replaceChildren();uploadStatus.textContent='';showCloudLogin(true);}
   catch{uploadStatus.textContent='退出失败，请刷新页面。';}
 });
 

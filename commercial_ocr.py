@@ -1,4 +1,4 @@
-"""DeepSeek commercial OCR for authorized de-identified online tests only."""
+"""DeepSeek commercial OCR for explicitly authorized online document processing."""
 from __future__ import annotations
 
 import io

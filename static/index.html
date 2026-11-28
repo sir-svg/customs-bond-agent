@@ -23,12 +23,12 @@
     <section id="setup-panel" class="upload-panel" aria-labelledby="setup-heading">
       <p class="eyebrow">上传工作区</p><h2 id="setup-heading">上传客户资料 ZIP</h2>
       <p class="hint" id="setup-status" role="status" aria-live="polite">正在连接上传服务，请稍候…</p>
-      <p class="hint" id="setup-help" hidden>线上仅用于已脱敏或虚构测试资料。真实客户资料可启动本机项目后，打开 <a href="http://127.0.0.1:8000/">本机上传网页</a>。</p>
+      <p class="hint" id="setup-help" hidden>线上默认拦截敏感信息，关闭拦截时必须取得资料所有人明确授权。未经授权的真实资料可启动本机项目后，打开 <a href="http://127.0.0.1:8000/">本机上传网页</a>。</p>
       <a id="setup-dashboard" class="download" href="https://dashboard.render.com/" hidden>打开 Render 配置 →</a>
     </section>
     <section id="login-panel" class="upload-panel" hidden aria-labelledby="login-heading">
-      <p class="eyebrow">在线测试上传</p><h2 id="login-heading">请输入访问密码</h2>
-      <p class="hint">线上上传仅用于虚构或已脱敏、获准上云的测试资料。访问密码在 Render 服务的 Environment 环境变量 <code>BOND_TEST_UPLOAD_PASSWORD</code> 中，请勿分享。</p>
+      <p class="eyebrow">受保护的在线上传</p><h2 id="login-heading">请输入访问密码</h2>
+      <p class="hint">默认拦截敏感信息。只有在已取得资料所有人明确授权后，才可关闭拦截。访问密码在 Render 服务的 Environment 环境变量 <code>BOND_TEST_UPLOAD_PASSWORD</code> 中，请勿分享。</p>
       <form id="login-form"><label for="access-password">访问密码</label><input id="access-password" type="password" autocomplete="current-password" required maxlength="300"><div class="actions"><button type="submit" id="login-button">进入上传工作区 →</button><p role="status" id="login-status" aria-live="polite"></p></div></form>
     </section>
     <section id="upload-panel" class="upload-panel" aria-labelledby="upload-heading" hidden>
@@ -43,10 +43,11 @@
         <p class="hint"><strong>输出模板已内置：</strong>原版 Customs Bond 申请表，11 页、166 个可编辑字段，不需要上传 PDF 模板。</p>
         <label for="role">已确认的申请角色 <span class="optional">选填</span></label>
         <select id="role"><option value="">尚未确认，留空</option><option value="Importer">Importer（进口商）</option><option value="Broker">Broker（报关行）</option><option value="Warehouse">Warehouse（仓库）</option><option value="Carrier">Carrier（承运人）</option><option value="Other">Other（其他）</option></select>
-        <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"> 我确认所有文件均为虚构或已彻底脱敏，获准传到 Render 及 DeepSeek 商业 OCR，不含真实证件、完整税号、密码等敏感信息；图片或扫描页可能产生 OCR 费用。</label>
+        <label class="consent" id="screening-wrap" hidden><input type="checkbox" id="sensitive-screening" checked><span><strong>拦截敏感信息</strong><br><small id="screening-hint">开启时会阻止疑似包含证件、SSN、完整税号或密码的资料。</small></span></label>
+        <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"><span id="consent-text">我确认所有文件均为虚构或已彻底脱敏，获准传到 Render 及 DeepSeek 商业 OCR；图片或扫描页可能产生 OCR 费用。</span></label>
         <div class="actions"><button type="submit" id="analyze-button">开始自动分析 →</button><p role="status" id="upload-status" aria-live="polite"></p></div>
       </form>
-      <button type="button" id="logout-button" class="secondary" hidden>退出在线测试工作区</button>
+      <button type="button" id="logout-button" class="secondary" hidden>退出在线工作区</button>
     </section>
     <section class="result" id="result" aria-labelledby="result-heading" hidden>
       <div class="section-head"><div><p class="eyebrow">运行结果</p><h2 id="result-heading">填写记录</h2></div><a class="download" id="pdf-download" href="/download/form.pdf" download>下载 PDF ↓</a></div>

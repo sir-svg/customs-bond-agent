@@ -1,6 +1,6 @@
 # GitHub 和 Render 部署
 
-本目录包含 Render 网页的公开虚构演示与密码保护的在线测试上传工作区、本地网页上传版及完整本地命令行源码。**在线上传只处理虚构或已彻底脱敏且获准上云的资料；真实证件、税号、密码等必须在本机处理。**
+本目录包含 Render 的公开虚构演示与密码保护的在线上传工作区、本地网页上传版及完整命令行源码。线上默认拦截敏感信息；仅在资料所有人明确授权发送至 Render、DeepSeek 后，才可主动关闭拦截并确认本次授权。未经授权的真实资料使用本机处理。
 
 ## 本地试玩
 
@@ -9,7 +9,7 @@ python -m pip install -r requirements.txt
 python web.py
 ```
 
-打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。Render 公开示例使用 3 份虚构文字资料，不触发商业 OCR 费用；登录后可点击「测试 DeepSeek OCR」识别一张虚构图片。真实客户文件仍然只能在本机处理。
+打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。Render 公开示例使用 3 份虚构文字资料，不触发商业 OCR 费用；登录后可点击「测试 DeepSeek OCR」识别一张虚构图片。未经授权的真实客户文件仍只能在本机处理。
 
 ## 放入 GitHub
 
@@ -32,7 +32,7 @@ python web.py
 | Health Check Path | `/healthz` |
 | Environment | `PYTHON_VERSION=3.12.12`，另在 Render 设置私密变量 `DEEPSEEK_API_KEY` |
 
-Render 不再安装自部署 OCR 的 ONNX 模型或 OpenCV。构建检查只验证商业适配器和固定 PDF 模板，不发送付费请求。在服务 Environment 点击添加变量：键 `DEEPSEEK_API_KEY`，值为你在 DeepSeek 平台取得的密钥（不要分享或提交 GitHub）；保存并部署后，登录网页点击「测试 DeepSeek OCR（1 张虚构图片）」，这会实际调用官方 OCR API，可能产生费用。普通文字 PDF 不调用商业接口。仅上传已授权发送至 Render 和 DeepSeek 的脱敏测试文件。接口按页收费，具体以 [DeepSeek OCR 官方文档](https://api-docs.deepseek.com/guides/ocr/) 为准。
+Render 不再安装自部署 OCR 的 ONNX 模型或 OpenCV。构建检查只验证商业适配器和固定 PDF 模板，不发送付费请求。在服务 Environment 点击添加变量：键 `DEEPSEEK_API_KEY`，值为你在 DeepSeek 平台取得的密钥（不要分享或提交 GitHub）；保存并部署后，登录网页点击「测试 DeepSeek OCR（1 张虚构图片）」，这会实际调用官方 OCR API，可能产生费用。普通文字 PDF 不调用商业接口。默认拦截敏感信息；关闭后仍须确认资料所有人授权向 Render 和 DeepSeek 发送。接口按页收费，具体以 [DeepSeek OCR 官方文档](https://api-docs.deepseek.com/guides/ocr/) 为准。
 
 GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。因此公开示例不接收上传，在线测试上传需要访问密码。Blueprint 的 `generateValue: true` 会为 `BOND_TEST_UPLOAD_PASSWORD` 自动生成随机密码。部署后在服务的 Environment 页面查看并复制密码，回网页登录（请勿公开密码）。使用服务原始 `onrender.com` HTTPS 网址；会话 20 分钟到期，单次测试工作区只允许一个会话。免费服务闲置后可能需要等待启动。若手动创建 Web Service 而非 Blueprint，须手动添加至少 16 位随机的 `BOND_TEST_UPLOAD_PASSWORD` 才会显示线上上传入口；密码应保存在 Render 的环境配置中。
 
