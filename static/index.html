@@ -20,7 +20,7 @@
     <aside class="note" id="privacy-note"><strong>仅供展示</strong><span>所有示例资料和表单均为虚构。请不要在公开网站上处理真实税号、证件或申请资料。</span></aside>
     <div id="upload-section"></div>
     <section id="setup-panel" class="upload-panel" aria-labelledby="setup-heading">
-      <p class="eyebrow">上传工作区</p><h2 id="setup-heading">上传 PDF 或 ZIP</h2>
+      <p class="eyebrow">上传工作区</p><h2 id="setup-heading">上传客户资料 ZIP</h2>
       <p class="hint" id="setup-status" role="status" aria-live="polite">正在连接上传服务，请稍候…</p>
       <p class="hint" id="setup-help" hidden>线上仅用于已脱敏或虚构测试资料。真实客户资料可启动本机项目后，打开 <a href="http://127.0.0.1:8000/">本机上传网页</a>。</p>
       <a id="setup-dashboard" class="download" href="https://dashboard.render.com/" hidden>打开 Render 配置 →</a>
@@ -34,12 +34,10 @@
       <p class="eyebrow" id="upload-mode">本机处理</p><h2 id="upload-heading">上传客户资料</h2>
       <p class="hint" id="upload-description">文件只发送到本机服务，不会发送到 Render。选择资料后可自动识别；若同时选择空白模板，还会生成填写后的 PDF。</p>
       <form id="upload-form">
-        <label for="documents">客户资料 <span class="required">必选</span></label>
-        <input type="file" id="documents" multiple required accept=".zip,.pdf,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
-        <p class="hint" id="selected-files">支持 ZIP、PDF、图片、TXT；合计不超过 40 MB，展开后最多 30 份。</p>
-        <label for="template">空白申请表 PDF <span class="optional">选填</span></label>
-        <input type="file" id="template" accept=".pdf,application/pdf">
-        <p class="hint" id="template-hint">只接受原项目的 11 页、166 字段空白模板；资料中有同款空白表会自动识别。</p>
+        <label for="documents">客户资料 ZIP <span class="required">必选</span></label>
+        <input type="file" id="documents" required accept=".zip,application/zip,application/x-zip-compressed">
+        <p class="hint" id="selected-files">请选择一个 ZIP，内含 PDF、图片或 TXT；本机展开后最多 30 份。</p>
+        <p class="hint"><strong>输出模板已内置：</strong>原版 Customs Bond 申请表，11 页、166 个可编辑字段，不需要上传 PDF 模板。</p>
         <label for="role">已确认的申请角色 <span class="optional">选填</span></label>
         <select id="role"><option value="">尚未确认，留空</option><option value="Importer">Importer（进口商）</option><option value="Broker">Broker（报关行）</option><option value="Warehouse">Warehouse（仓库）</option><option value="Carrier">Carrier（承运人）</option><option value="Other">Other（其他）</option></select>
         <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"> 我确认所有文件均为虚构或已彻底脱敏且获准传到 Render，不含真实证件、完整税号、密码等敏感信息。</label>

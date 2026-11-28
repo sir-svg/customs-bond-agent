@@ -54,10 +54,7 @@ class LocalUploadTests(unittest.TestCase):
         return stream.getvalue()
 
     def test_local_upload_analysis_and_pdf(self):
-        with tempfile.TemporaryDirectory(dir=web.ROOT) as tmp:
-            p = Path(tmp) / 'blank.pdf'
-            web.write_demo_template(p)
-            answer = self.call('/api/analyze', 'POST', [('documents','demo.zip',self.demo_zip()),('template','blank.pdf',p.read_bytes()),('role',None,b'Importer')])
+        answer = self.call('/api/analyze', 'POST', [('documents','demo.zip',self.demo_zip()),('role',None,b'Importer')])
         self.assertEqual(answer['status'], '200 OK', answer['body'][:200])
         info = json.loads(answer['body'])
         self.assertEqual(info['documents'], 4)
@@ -73,14 +70,15 @@ class LocalUploadTests(unittest.TestCase):
         self.assertEqual(self.call('/api/clear', 'POST')['status'], '200 OK')
         self.assertEqual(self.call(base+'form.pdf')['status'], '404 Not Found')
 
-    def test_analysis_without_template(self):
+    def test_analysis_uses_builtin_template_without_uploading_one(self):
         ans = self.call('/api/analyze','POST',[('documents','example.zip',self.demo_zip()),('role',None,b'')])
         self.assertEqual(ans['status'], '200 OK')
         info = json.loads(ans['body'])
-        self.assertFalse(info['has_form'])
+        self.assertTrue(info['has_form'])
         self.assertGreater(info['recognized'], 10)
         self.assertIn('analysis.json', info['downloads'])
-        self.assertNotIn('form.pdf', info['downloads'])
+        self.assertIn('form.pdf', info['downloads'])
+        self.assertIn('内置原版',info['template_source'])
 
     def test_only_local_origin_and_token(self):
         self.assertEqual(self.call('/api/analyze','POST',auth=False)['status'],'403 Forbidden')
@@ -97,6 +95,8 @@ class LocalUploadTests(unittest.TestCase):
     def test_reject_filled_or_invalid_pdf_template(self):
         answer = self.call('/api/analyze','POST',[('documents','demo.zip',self.demo_zip()),('template','invalid.pdf',b'not a pdf')])
         self.assertEqual(answer['status'],'400 Bad Request')
+        direct = self.call('/api/analyze','POST',[('documents','document.pdf',web.text_pdf(['Fictional business profile']))])
+        self.assertEqual(direct['status'],'400 Bad Request')
 
 
 if __name__ == '__main__':

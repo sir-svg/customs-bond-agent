@@ -18,6 +18,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject
 
 from main import LocalReader, build_archive, load_mapping, make_pdf
+from fixed_template import read_template, TEMPLATE_LABEL
 
 
 ROOT = Path(__file__).resolve().parent
@@ -141,7 +142,7 @@ def make_demo(day: str):
     temp_root = os.environ.get('BOND_DEMO_TMP') or (ROOT if os.name == 'nt' else None)
     with TemporaryDirectory(prefix='.bond-demo-', dir=temp_root) as temp:
         blank, filled_pdf = Path(temp) / 'template.pdf', Path(temp) / 'filled.pdf'
-        write_demo_template(blank)
+        blank.write_bytes(read_template())
         filled, empty = make_pdf(blank, filled_pdf, archive, mapping, args)
         pdf_bytes = filled_pdf.read_bytes()
     rows = [{**x, 'label_zh': LABELS_ZH.get(x['field_id'], x['label'])} for x in filled]
@@ -149,7 +150,7 @@ def make_demo(day: str):
         'example_only': True, 'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
         'documents': len(docs), 'filled': len(filled), 'empty': len(empty),
         'derived': sum(x['derived'] for x in filled), 'rows': rows,
-        'files': [d.metadata() for d in docs], 'ocr_demo': True,
+        'files': [d.metadata() for d in docs], 'ocr_demo': True, 'template_source':TEMPLATE_LABEL,
     }
     return info, {
         'form.pdf': pdf_bytes, 'filled.json': json_bytes(filled),
@@ -215,8 +216,8 @@ def app(environ, start_response):
             return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料，请稍后重试。'}))
         try:
             from local_upload import UploadError, analyze, parse_multipart
-            uploads,template,role = parse_multipart(environ,cloud_test=True)
-            info,files=analyze(uploads,template,role,cloud_test=True)
+            uploads,role = parse_multipart(environ,cloud_test=True)
+            info,files=analyze(uploads,role,cloud_test=True)
             if not ACCESS.put(online_session,files):
                 return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'会话已过期，请重新登录。'}))
             info.update({'download_base':'/test-result/','downloads':list(files)})
@@ -244,8 +245,8 @@ def app(environ, start_response):
             LOCAL_RESULTS.clear()
             return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'cleared': True}))
         try:
-            uploads, template, role = parse_multipart(environ)
-            info, files = analyze(uploads, template, role)
+            uploads, role = parse_multipart(environ)
+            info, files = analyze(uploads, role)
             token = LOCAL_RESULTS.put(files)
             info.update({'download_base': '/local-result/' + token + '/', 'downloads': list(files)})
             return respond('200 OK', 'application/json; charset=utf-8', json_bytes(info))

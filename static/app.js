@@ -106,14 +106,13 @@ async function initLocal() {
       mode='cloud';
       document.getElementById('setup-panel').hidden=true;
       document.getElementById('mode-tag').textContent='在线测试上传';
-      document.getElementById('intro').textContent='上传自己的测试 PDF 或 ZIP，自动 OCR、提取信息、生成档案与可编辑 PDF。';
+      document.getElementById('intro').textContent='上传客户资料 ZIP，自动 OCR、提取信息、生成档案与原版可编辑 PDF。';
       document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请使用本机网页。'));
       document.getElementById('upload-shortcut').hidden=false;
       document.getElementById('upload-mode').textContent='服务器自动分析';
-      document.getElementById('upload-heading').textContent='上传测试 PDF 或 ZIP';
-      document.getElementById('upload-description').textContent='支持不同公司、不同布局的文档与压缩包。OCR 和文本识别后，只填写能够从资料确认的内容。';
+      document.getElementById('upload-heading').textContent='上传测试资料 ZIP';
+      document.getElementById('upload-description').textContent='只需上传一个 ZIP。系统读取压缩包里的 PDF、图片和 TXT，然后使用固定原版申请表输出结果。';
       document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 20 份、合计 24 MB。';
-      document.getElementById('template-hint').textContent='若上传资料包含同款空白表，会自动找到；也可以单独选择。没有模板时，使用内置 166 字段示例模板，非正式申请表。';
       document.getElementById('consent-wrap').hidden=false;
       document.getElementById('logout-button').hidden=false;
       status.textContent='先登录工作区，也可运行公开示例';
@@ -132,6 +131,7 @@ async function initLocal() {
     localToken = caps.token;
     document.getElementById('mode-tag').textContent = '本机私密处理';
     document.getElementById('intro').textContent = '上传客户资料，自动识别公司信息并生成有依据的档案与申请草稿。';
+    document.getElementById('upload-description').textContent = '选择一个客户 ZIP，文件只发送到本机服务。系统自动识别并使用内置原版 PDF 模板。';
     document.getElementById('privacy-note').replaceChildren(node('strong','仅在本机'),node('span','真实资料不会发送到 Render；请妥善下载结果并在使用完毕后清除。'));
     document.getElementById('upload-panel').hidden = false;
     document.getElementById('upload-shortcut').hidden=false;
@@ -166,15 +166,13 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (mode==='demo'||(mode==='local'&&!localToken)) return;
   const files = [...documentsInput.files];
-  const template = document.getElementById('template').files[0];
-  if (!files.length) {uploadStatus.textContent = '请先选择资料。'; return;}
+  if (files.length!==1 || !files[0].name.toLowerCase().endsWith('.zip')) {uploadStatus.textContent = '请选择一个 ZIP 压缩包。'; return;}
   if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准上云。';return;}
-  if (files.length > (mode==='cloud'?20:30) || files.reduce((n,f)=>n+f.size,0) + (template?.size || 0) > (mode==='cloud'?11:39) * 1048576) {
+  if (files[0].size > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
   const data = new FormData();
   for (const file of files) data.append('documents', file);
-  if (template) data.append('template', template);
   data.append('role',document.getElementById('role').value);
   analyzeButton.disabled = button.disabled = true;
   result.hidden = true;

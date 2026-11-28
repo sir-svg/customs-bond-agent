@@ -22,6 +22,7 @@ from pypdf import PdfReader
 
 from main import (Archive, Document, LocalReader, SUPPORTED, build_archive, clean_log,
                   ignore, load_mapping, make_pdf, report_value, safe_zip_name, validate_template)
+from fixed_template import read_template, TEMPLATE_LABEL
 
 ROOT = Path(__file__).resolve().parent
 MAX_REQUEST = 40 * 1024 * 1024
@@ -58,8 +59,6 @@ def parse_multipart(environ, cloud_test=False):
     except (TypeError, ValueError):
         raise UploadError('请求大小无效。')
     request_limit = CLOUD_REQUEST if cloud_test else MAX_REQUEST
-    file_limit = CLOUD_MAX_FILE if cloud_test else MAX_FILE
-    count_limit = CLOUD_FILES if cloud_test else MAX_FILES
     if length <= 0 or length > request_limit:
         raise UploadError(f'请选择文件，全部上传文件合计不得超过 {request_limit // 1048576} MB。')
     ctype = environ.get('CONTENT_TYPE', '')
@@ -74,10 +73,10 @@ def parse_multipart(environ, cloud_test=False):
         raise UploadError('无法读取上传内容。')
     if not email.is_multipart():
         raise UploadError('文件上传格式无效。')
-    files, template, role = [], None, None
+    files, role = [], None
     parts = list(email.iter_parts())
-    if len(parts) > count_limit + 3:
-        raise UploadError(f'一次最多上传 {count_limit} 份资料。')
+    if len(parts) > 2:
+        raise UploadError('请仅上传一个客户 ZIP，申请角色可选。')
     for part in parts:
         name = part.get_param('name', header='content-disposition')
         filename = part.get_filename()
@@ -85,25 +84,23 @@ def parse_multipart(environ, cloud_test=False):
             raise UploadError('上传内容不符合要求。')
         data = part.get_payload(decode=True) or b''
         if name == 'documents' and filename and data:
+            if files or not basename(filename).lower().endswith('.zip'):
+                raise UploadError('请仅上传一个客户资料 ZIP 压缩包；PDF 输出模板由系统提供。')
             files.append((basename(filename), data))
-        elif name == 'template' and filename and data:
-            if template is not None or not basename(filename).lower().endswith('.pdf') or len(data) > file_limit:
-                raise UploadError(f'请选择一份 {file_limit // 1048576} MB 以内的空白 PDF 模板。')
-            template = data
+        elif name == 'template':
+            raise UploadError('已内置原版 PDF 模板，不需要再上传模板。')
         elif name == 'role' and not filename:
             try:
                 role = data.decode('utf-8').strip() or None
             except UnicodeError:
                 raise UploadError('请选择有效申请角色。')
-        elif name == 'template' and not data:
-            continue
         else:
             raise UploadError('上传中包含不支持的项目。')
     if role is not None and role not in ROLES:
         raise UploadError('请选择有效申请角色。')
     if not files:
         raise UploadError('至少选择一份客户资料。')
-    return files, template, role
+    return files, role
 
 
 def expand_files(uploads, cloud_test=False):
@@ -289,16 +286,12 @@ def reject_sensitive_online(documents):
             raise UploadError('检测到可能的完整税号，请在本机处理或先脱敏。')
 
 
-def analyze(uploads, template, role, cloud_test=False):
+def analyze(uploads, role, cloud_test=False):
     mapping = load_mapping(ROOT / 'field_mapping.json')
-    template_source = '上传的空白模板' if template else None
-    if template:
-        try:
-            if not template.startswith(b'%PDF-'):
-                raise ValueError('invalid PDF')
-            validate_template(PdfReader(io.BytesIO(template)), mapping)
-        except Exception:
-            raise UploadError('模板必须是原项目的 11 页、166 个字段的空白可编辑 PDF；不要使用已填样表。')
+    template = read_template()
+    validate_template(PdfReader(io.BytesIO(template)), mapping)
+    if len(uploads)!=1 or not uploads[0][0].lower().endswith('.zip'):
+        raise UploadError('请仅选择一个客户资料 ZIP 压缩包。')
     documents = []
     started = time.perf_counter()
     if cloud_test:
@@ -307,24 +300,16 @@ def analyze(uploads, template, role, cloud_test=False):
     else:
         reader = LocalReader()
     warnings=[]
-    candidates=[]
     items=[]
     for name,data in expand_files(uploads,cloud_test):
         kind=form_type(data,mapping) if name.lower().endswith('.pdf') else None
         if kind=='blank':
-            candidates.append(data)
+            warnings.append('压缩包内的空白申请表已忽略；系统始终使用内置原版模板。')
             continue
         if kind=='filled':
             warnings.append('识别到一份已填的同款申请表；已排除，不作为客户信息来源。')
             continue
         items.append((name,data))
-    if template is None and candidates:
-        if len(candidates)>1:
-            raise UploadError('发现多份空白模板，请单独选择正确的一份。')
-        template=candidates[0]
-        template_source='资料中自动找到的空白模板'
-    elif template is not None and candidates:
-        warnings.append('资料中的空白表已排除；使用你单独选择的模板。')
     for name, data in items:
         if not reasonable_document(name, data, cloud_test):
             documents.append(Document(name, 'unreadable_or_too_large', status='failed', error='invalid_or_oversize'))
@@ -344,22 +329,16 @@ def analyze(uploads, template, role, cloud_test=False):
     meta = [d.metadata() for d in documents]
     downloads = {'company_profile.json': pack_json(archive.safe_copy()), 'analysis.json': pack_json({'documents': meta, 'rows': rows})}
     info = {'example_only': False, 'documents': len(documents), 'successful': sum(d.status == 'success' for d in documents),
-            'files': meta, 'recognized': len(rows), 'has_form': bool(template) or cloud_test, 'rows': rows,
+            'files': meta, 'recognized': len(rows), 'has_form': True, 'rows': rows,
             'elapsed_seconds': 0, 'derived': 0, 'warnings': warnings}
-    if template or cloud_test:
-        with TemporaryDirectory(prefix='.bond-upload-', dir=ROOT) as tmp:
-            blank, pdf = Path(tmp) / 'template.pdf', Path(tmp) / 'filled.pdf'
-            if template:
-                blank.write_bytes(template)
-            else:
-                from web import write_demo_template
-                write_demo_template(blank)
-                template_source='系统内置示例模板（非正式表）'
-            filled, empty = make_pdf(blank, pdf, archive, mapping, args)
-            downloads.update({'form.pdf': pdf.read_bytes(), 'filled.json': pack_json(filled), 'empty.json': pack_json(empty)})
-        info.update({'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
-                     'filled': len(filled), 'empty': len(empty), 'derived': sum(x['derived'] for x in filled),
-                     'rows': [{**x, 'label_zh': x['label']} for x in filled], 'missing': empty, 'template_source':template_source})
+    with TemporaryDirectory(prefix='.bond-upload-', dir=ROOT) as tmp:
+        blank, pdf = Path(tmp) / 'template.pdf', Path(tmp) / 'filled.pdf'
+        blank.write_bytes(template)
+        filled, empty = make_pdf(blank, pdf, archive, mapping, args)
+        downloads.update({'form.pdf': pdf.read_bytes(), 'filled.json': pack_json(filled), 'empty.json': pack_json(empty)})
+    info.update({'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
+                 'filled': len(filled), 'empty': len(empty), 'derived': sum(x['derived'] for x in filled),
+                 'rows': [{**x, 'label_zh': x['label']} for x in filled], 'missing': empty, 'template_source':TEMPLATE_LABEL})
     info['elapsed_seconds'] = round(time.perf_counter() - started, 2)
     return info, downloads
 

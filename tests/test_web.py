@@ -56,6 +56,9 @@ class WebDemoTests(unittest.TestCase):
         self.assertEqual(len(pdf.pages), 11)
         fields = pdf.get_fields()
         self.assertEqual(len(fields), 166)
+        from fixed_template import read_template
+        original=PdfReader(io.BytesIO(read_template())).get_fields()
+        self.assertEqual({k:v.get('/TU') for k,v in fields.items()},{k:v.get('/TU') for k,v in original.items()})
         self.assertEqual(fields['b001']['/V'], 'Example Harbor Demo LLC')
         self.assertEqual(fields['b008']['/V'], 'Electronics retail')
         for fid in ('b013', 'c006', 'j010', 'j013'):

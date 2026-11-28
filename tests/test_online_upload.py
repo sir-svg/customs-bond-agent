@@ -46,9 +46,15 @@ class OnlineUploadTests(unittest.TestCase):
                              'Company type: LLC','Formation date: 2024-06-20','Contact email: ops@example.invalid',
                              'Requested bond limit: $50000','Primary merchandise: Electronics','Business activity: Retail'])
 
+    def zip_parts(self,*docs):
+        stream=io.BytesIO()
+        with ZipFile(stream,'w') as z:
+            for name,data in docs:z.writestr(name,data)
+        return [('documents','case.zip',stream.getvalue())]
+
     def test_protected_online_pipeline_for_unseen_documents(self):
         caps=json.loads(self.call('/api/capabilities')['body']);self.assertTrue(caps['cloud_test_upload']);self.assertFalse(caps['authenticated'])
-        parts=[('documents','different-business-profile.pdf',self.new_format())]
+        parts=self.zip_parts(('different-business-profile.pdf',self.new_format()))
         self.assertEqual(self.call('/api/analyze','POST',parts=parts)['status'],'401 Unauthorized')
         self.assertEqual(self.call('/api/test-login','POST',login=self.password,origin='https://elsewhere.invalid')['status'],'403 Forbidden')
         self.login()
@@ -56,7 +62,7 @@ class OnlineUploadTests(unittest.TestCase):
         ans=self.call('/api/analyze','POST',parts=parts)
         self.assertEqual(ans['status'],'200 OK',ans['body'][:200]);data=json.loads(ans['body'])
         self.assertEqual(data['fields'],166);self.assertEqual(data['filled']+data['empty'],166)
-        self.assertIn('内置示例模板',data['template_source'])
+        self.assertIn('内置原版',data['template_source'])
         self.assertEqual(self.call('/test-result/form.pdf',cookie=False)['status'],'401 Unauthorized')
         fields=PdfReader(io.BytesIO(self.call('/test-result/form.pdf')['body'])).get_fields()
         self.assertEqual(fields['b001']['/V'],'Example Delta LLC');self.assertEqual(fields['b005']['/V'],'DEMO-XYZ1')
@@ -64,7 +70,7 @@ class OnlineUploadTests(unittest.TestCase):
         self.assertFalse(fields['j013'].get('/V'))
         self.assertEqual(self.call('/api/clear','POST')['status'],'200 OK');self.assertEqual(self.call('/test-result/form.pdf')['status'],'404 Not Found')
 
-    def test_zip_automatically_uses_supplied_blank_template(self):
+    def test_zip_template_is_ignored_in_favor_of_original_fixed_template(self):
         self.login()
         with tempfile.TemporaryDirectory(dir=web.ROOT) as tmp:
             p=Path(tmp)/'blank.pdf';web.write_demo_template(p);stream=io.BytesIO()
@@ -72,18 +78,23 @@ class OnlineUploadTests(unittest.TestCase):
                 z.writestr('new-profile.pdf',self.new_format());z.writestr('blank.pdf',p.read_bytes())
         response=self.call('/api/analyze','POST',parts=[('documents','case.zip',stream.getvalue())])
         self.assertEqual(response['status'],'200 OK',response['body'][:200]);info=json.loads(response['body']);self.assertEqual(info['documents'],1)
-        self.assertIn('自动找到',info['template_source'])
+        self.assertIn('内置原版',info['template_source'])
+        self.assertTrue(any('已忽略' in w for w in info['warnings']))
+        from fixed_template import read_template
+        actual=PdfReader(io.BytesIO(self.call('/test-result/form.pdf')['body']))
+        original=PdfReader(io.BytesIO(read_template()))
+        self.assertEqual({k:v.get('/TU') for k,v in actual.get_fields().items()},{k:v.get('/TU') for k,v in original.get_fields().items()})
 
     def test_sensitive_document_is_rejected_and_logout_revokes_session(self):
         self.login()
-        response=self.call('/api/analyze','POST',parts=[('documents','simulated.pdf',web.text_pdf(['SSN: 000-00-0000']))])
+        response=self.call('/api/analyze','POST',parts=self.zip_parts(('simulated.pdf',web.text_pdf(['SSN: 000-00-0000']))))
         self.assertEqual(response['status'],'400 Bad Request');self.assertIn('本机',json.loads(response['body'])['error'])
         self.assertEqual(self.call('/api/test-logout','POST')['status'],'200 OK')
-        self.assertEqual(self.call('/api/analyze','POST',parts=[('documents','case.pdf',self.new_format())])['status'],'401 Unauthorized')
+        self.assertEqual(self.call('/api/analyze','POST',parts=self.zip_parts(('case.pdf',self.new_format())))['status'],'401 Unauthorized')
 
     def test_conflicting_values_are_not_written(self):
         self.login()
-        ans=self.call('/api/analyze','POST',parts=[('documents','one.pdf',self.new_format()),('documents','two.pdf',self.new_format('Different Example LLC'))])
+        ans=self.call('/api/analyze','POST',parts=self.zip_parts(('one.pdf',self.new_format()),('two.pdf',self.new_format('Different Example LLC'))))
         self.assertEqual(ans['status'],'200 OK');info=json.loads(ans['body']);self.assertTrue(any(x['field_id']=='b001' and '冲突' in x['reason'] for x in info['missing']))
 
     def test_render_proxy_host_and_missing_secret_are_handled_explicitly(self):

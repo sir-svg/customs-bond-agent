@@ -13,7 +13,7 @@ python web.py
 
 ## 放入 GitHub
 
-建议用一个单独的 **私有仓库**。只提交此文件夹（`customs_bond_render`）内的源码，将 `render.yaml` 放在仓库根目录。不提交真实 PDF、ZIP、输出档案、密码、个人路径或令牌。`.gitignore` 为此排除了这些文件；如果以后加入新示例，仍需在提交前确认数据是虚构的。
+建议用一个单独的 **私有仓库**。只提交此文件夹（`customs_bond_render`）内的源码和经检查的空白模板 `assets/customs_bond_blank.pdf`，将 `render.yaml` 放在仓库根目录。空白模板不含任何已填值，已移除文档元数据；逐页比较确认保持原版排版、字段 ID 和标签。不提交客户 PDF、ZIP、输出档案、密码、个人路径或令牌。`.gitignore` 排除了其他 PDF 和客户文件。
 
 ## 部署到 Render
 

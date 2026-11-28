@@ -49,6 +49,9 @@ def smoke_test():
     from rapidocr_onnxruntime import RapidOCR
     from local_upload import explicit_fields
     from main import load_mapping
+    from pypdf import PdfReader
+    from fixed_template import read_template
+    from main import validate_template
 
     model_dir = Path(inspect.getfile(RapidOCR)).parent / 'models'
     models = list(model_dir.glob('*.onnx'))
@@ -57,10 +60,11 @@ def smoke_test():
     doc, _ = recognize_demo_image()
     archive = Archive()
     mapping = load_mapping(Path(__file__).resolve().parent / 'field_mapping.json')
+    validate_template(PdfReader(io.BytesIO(read_template())), mapping)
     explicit_fields(archive, [doc], mapping)
     if archive.value('company.business_activity') != 'Electronics retail':
         raise RuntimeError('OCR did not extract the expected synthetic business activity')
-    print(f'OCR deployment check passed: {len(models)} bundled models; synthetic image recognized and mapped to b008.')
+    print(f'OCR deployment check passed: {len(models)} bundled models; synthetic image recognized and mapped to b008; fixed original template verified.')
 
 
 if __name__ == '__main__':
