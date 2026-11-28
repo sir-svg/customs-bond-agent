@@ -38,6 +38,8 @@ GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的�
 
 新版页面始终显示「上传文件并自动分析」。如果登录按钮没有出现，上传区会明确显示配置缺失原因。可以访问服务的 `/api/capabilities`，其中 `cloud_config_status` 应为 `ready`；`password_missing` 时需要在 Environment 补充密码。`BOND_TEST_UPLOAD_ORIGIN` 只包含 HTTPS 服务地址而非秘密，设置为本项目当前的 `https://customs-bond-agent.onrender.com`。如果以后更换服务域名，同步更新这个值。不要关闭访问保护来解决配置问题。
 
+如果网页仍是旧界面，请在 Render 的 Deploys 查看当前运行的提交，选择 Manual Deploy → Deploy latest commit；待 Live 后刷新。网页底部会显示当前部署的短提交号。登录后可点击「检查 API Key（不识别图片）」通过官方 `/models` 验证密钥，不上传文档；HTTP 401 表示认证未通过，403 表示请求被禁止，402 表示余额不足。环境变量存在并不意味着密钥有效。检查成功后再测试 OCR。
+
 ## 验证
 
 ```powershell

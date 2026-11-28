@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from PIL import Image
 
-from commercial_ocr import DeepSeekOCR, CommercialOCRError, OCR_URL, ENGINE, parse_page_text
+from commercial_ocr import DeepSeekOCR, CommercialOCRError, OCR_URL, ENGINE, parse_page_text, api_key, check_api_key, http_error_code
 from main import LocalReader
 from demo_ocr import synthetic_image
 
@@ -42,6 +42,22 @@ class CommercialOCRTests(unittest.TestCase):
     def test_normalized_box_and_markdown_label_value(self):
         lines=parse_page_text('<｜ref｜>table<｜/ref｜><｜box｜>[[0,0,500,500]]<｜/box｜>\n| Company name | Example LLC |',1000,800)
         self.assertEqual(lines[0].text,'Company name: Example LLC');self.assertEqual(lines[0].bbox,(0,0,500,400))
+
+    def test_key_check_uses_single_bearer_and_no_document(self):
+        def transport(url,headers):
+            self.assertEqual(url,'https://api.deepseek.com/models')
+            self.assertEqual(headers['Authorization'],'Bearer fictional-test-key')
+            return {'data':[{'id':'example-model'}]}
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':' "Bearer fictional-test-key" '}):
+            self.assertEqual(api_key(),'fictional-test-key');result=check_api_key(transport)
+            self.assertTrue(result['ok']);self.assertNotIn('fictional-test-key',str(result))
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':'key with spaces'}):
+            with self.assertRaisesRegex(CommercialOCRError,'格式不正确'):api_key()
+
+    def test_provider_error_statuses_are_distinguished(self):
+        self.assertEqual(http_error_code(401),'OCR_AUTH_401')
+        self.assertEqual(http_error_code(403),'OCR_FORBIDDEN_403')
+        self.assertEqual(http_error_code(402),'OCR_BALANCE')
 
 
 if __name__=='__main__':unittest.main()

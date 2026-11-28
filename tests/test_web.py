@@ -21,6 +21,8 @@ class WebDemoTests(unittest.TestCase):
     def test_page_assets_and_health(self):
         html = call()
         self.assertEqual(html['status'], '200 OK')
+        self.assertIn(b'/app.js?v=',html['body'])
+        self.assertIn(b'id="sensitive-screening" checked',html['body'])
         self.assertIn('运行虚构示例'.encode(), html['body'])
         self.assertIn(b'id="upload-panel"', html['body'])
         caps = json.loads(call('/api/capabilities')['body'])

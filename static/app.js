@@ -103,6 +103,7 @@ async function initLocal() {
   try {
     const res = await fetch('/api/capabilities', {cache:'no-store'});
     const caps = await readServiceJson(res);
+    document.getElementById('deployment-version').textContent=' · 部署版本 '+(caps.deployment_version||'未知');
     if(caps.cloud_test_upload){
       mode='cloud';
       document.getElementById('setup-panel').hidden=true;
@@ -120,7 +121,7 @@ async function initLocal() {
       document.getElementById('screening-wrap').hidden=false;
       updateConsentMode();
       document.getElementById('ocr-provider-panel').hidden=false;
-      document.getElementById('ocr-provider-status').textContent=caps.commercial_ocr_configured?'DeepSeek OCR 已设置。普通文字 PDF 不消耗 OCR 调用；图片或扫描页按次/页收费。':'尚未设置 DEEPSEEK_API_KEY。请从 Render 的 Environment 添加你的密钥后部署；文字 PDF 仍可直接分析。';
+      document.getElementById('ocr-provider-status').textContent=caps.commercial_ocr_configured?'已填写 DeepSeek API Key（尚未验证）。先点击检查 API Key，再测试 OCR。普通文字 PDF 不消耗 OCR 调用。':'尚未设置 DEEPSEEK_API_KEY。请从 Render 的 Environment 添加你的密钥后部署；文字 PDF 仍可直接分析。';
       document.getElementById('ocr-test-panel').hidden=false;
       document.getElementById('logout-button').hidden=false;
       status.textContent='先登录工作区，也可运行公开示例';
@@ -177,6 +178,17 @@ async function waitForCloudJob(label) {
   }
   throw Error('等待时间较长，请检查服务状态；不要重复提交正在识别的文件。');
 }
+
+document.getElementById('ocr-auth-button').addEventListener('click',async()=>{
+  const check=document.getElementById('ocr-auth-button'),label=document.getElementById('ocr-test-status');
+  check.disabled=true;label.textContent='正在检查 DeepSeek 官方密钥（不发送文件）…';
+  try{
+    const response=await fetch('/api/ocr-auth-check',{method:'POST',cache:'no-store'});
+    const data=await readServiceJson(response);if(!response.ok)throw Error(data.error||'密钥检查失败。');
+    label.textContent=data.message;
+  }catch(e){label.textContent=e.message||'密钥检查失败。';}
+  finally{check.disabled=false;}
+});
 
 document.getElementById('ocr-test-button').addEventListener('click',async()=>{
   const testButton=document.getElementById('ocr-test-button'),label=document.getElementById('ocr-test-status');

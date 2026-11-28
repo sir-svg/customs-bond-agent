@@ -35,7 +35,7 @@
       <p class="eyebrow" id="upload-mode">本机处理</p><h2 id="upload-heading">上传客户资料</h2>
       <p class="hint" id="upload-description">文件只发送到本机服务，不会发送到 Render。选择资料后自动识别并输出 PDF。</p>
       <div id="ocr-provider-panel" class="note" hidden><strong>商业 OCR</strong><span id="ocr-provider-status"></span></div>
-      <div id="ocr-test-panel" class="actions" hidden><button type="button" id="ocr-test-button">测试 DeepSeek OCR（1 张虚构图片）</button><p id="ocr-test-status" role="status"></p></div>
+      <div id="ocr-test-panel" class="actions" hidden><button type="button" id="ocr-auth-button" class="secondary">检查 API Key（不识别图片）</button><button type="button" id="ocr-test-button">测试 DeepSeek OCR（1 张虚构图片）</button><p id="ocr-test-status" role="status"></p></div>
       <form id="upload-form">
         <label for="documents">客户资料 ZIP <span class="required">必选</span></label>
         <input type="file" id="documents" required accept=".zip,application/zip,application/x-zip-compressed">
@@ -65,6 +65,6 @@
       <button type="button" id="clear-result" class="secondary" hidden>清除本次分析结果</button>
     </section>
   </main>
-  <footer>Customs Bond Agent · 自动生成草稿，不代签、不提交</footer>
+  <footer>Customs Bond Agent · 自动生成草稿，不代签、不提交 <span id="deployment-version"></span></footer>
 </body>
 </html>

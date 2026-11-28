@@ -159,6 +159,14 @@ class OnlineUploadTests(unittest.TestCase):
             ans=self.call('/api/analyze','POST',parts=self.zip_parts(('profile.png',synthetic_image())))
             self.assertEqual(ans['status'],'400 Bad Request');self.assertIn('DEEPSEEK_API_KEY',json.loads(ans['body'])['error'])
 
+    def test_key_check_is_authenticated_and_discloses_no_secret(self):
+        from commercial_ocr import CommercialOCRError
+        with patch('commercial_ocr.check_api_key',return_value={'ok':True,'message':'认证通过'}) as checker:
+            self.assertEqual(self.call('/api/ocr-auth-check','POST')['status'],'401 Unauthorized');checker.assert_not_called()
+            self.login();ans=self.call('/api/ocr-auth-check','POST');self.assertEqual(ans['status'],'200 OK');checker.assert_called_once()
+        with patch('commercial_ocr.check_api_key',side_effect=CommercialOCRError('OCR_AUTH_401')):
+            ans=self.call('/api/ocr-auth-check','POST');self.assertEqual(ans['status'],'400 Bad Request');self.assertIn('HTTP 401',json.loads(ans['body'])['error'])
+
     def test_authorized_screening_off_processes_identity_packet_but_masks_reports(self):
         from test_commercial_ocr import FAKE
         from demo_ocr import synthetic_image

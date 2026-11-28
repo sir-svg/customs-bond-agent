@@ -6,6 +6,8 @@ import io
 import json
 import os
 import secrets
+import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -205,13 +207,15 @@ def app(environ, start_response):
     online_origin, cloud_status = cloud_config() if not LOCAL_UPLOAD else (None,'local')
     online_session = ACCESS.authorized(environ) if online_origin else None
     if route == '/api/capabilities' and method in ('GET', 'HEAD'):
-        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session), 'cloud_config_status':cloud_status,'ocr_provider':'local' if LOCAL_UPLOAD else 'deepseek','commercial_ocr_configured':commercial_configured() if not LOCAL_UPLOAD else False}))
+        raw_commit=os.environ.get('RENDER_GIT_COMMIT','')
+        version=raw_commit[:8] if re.fullmatch(r'[0-9a-fA-F]{7,64}',raw_commit) else 'local' if LOCAL_UPLOAD else '未提供'
+        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session), 'cloud_config_status':cloud_status,'ocr_provider':'local' if LOCAL_UPLOAD else 'deepseek','commercial_ocr_configured':commercial_configured() if not LOCAL_UPLOAD else False,'deployment_version':version,'screening_toggle':True}))
     if online_origin and route=='/api/job' and method=='GET':
         if not online_session:return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'请重新登录。'}))
         job=JOBS.get(online_session)
         if not job:return respond('404 Not Found','application/json; charset=utf-8',json_bytes({'error':'未找到当前分析任务。'}))
         return respond('200 OK','application/json; charset=utf-8',json_bytes(job))
-    if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear','/api/ocr-test') and method=='POST':
+    if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear','/api/ocr-test','/api/ocr-auth-check') and method=='POST':
         if not valid_origin(environ,online_origin):
             return respond('403 Forbidden','application/json; charset=utf-8',json_bytes({'error':'请求来源不正确，请使用服务的 HTTPS 网页。'}))
         if route=='/api/test-login':
@@ -221,6 +225,10 @@ def app(environ, start_response):
             return respond('200 OK','application/json; charset=utf-8',json_bytes({'authenticated':True}),[('Set-Cookie',session_cookie(token))])
         if not online_session:
             return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'请先输入访问密码，或在会话到期后重新登录。'}))
+        if route=='/api/ocr-auth-check':
+            from commercial_ocr import check_api_key, CommercialOCRError
+            try: return respond('200 OK','application/json; charset=utf-8',json_bytes(check_api_key()))
+            except CommercialOCRError as e: return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':str(e),'code':e.public_code}))
         if route=='/api/test-logout':
             JOBS.clear(online_session)
             ACCESS.clear()
@@ -331,7 +339,13 @@ def app(environ, start_response):
     files = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'), '/app.js': ('app.js', 'text/javascript'), '/upload_checks.js':('upload_checks.js','text/javascript')}
     if route in files:
         filename, mime = files[route]
-        return respond('200 OK', mime + '; charset=utf-8', (STATIC / filename).read_bytes())
+        data=(STATIC / filename).read_bytes()
+        if route=='/':
+            # Tie each asset URL to its content; prevent a stale JS/HTML mix after deploy.
+            for asset in ('style.css','app.js','upload_checks.js'):
+                hash8=hashlib.sha256((STATIC/asset).read_bytes()).hexdigest()[:12]
+                data=data.replace(f'"/{asset}"'.encode(),f'"/{asset}?v={hash8}"'.encode())
+        return respond('200 OK', mime + '; charset=utf-8', data)
     if route == '/api/demo':
         return respond('200 OK', 'application/json; charset=utf-8', json_bytes(get_demo()[0]))
     downloads = {'form.pdf', 'filled.json', 'empty.json', 'company_profile.json'}
