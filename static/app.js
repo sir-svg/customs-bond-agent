@@ -50,6 +50,7 @@ function show(data) {
   }
   const pdf = document.getElementById('pdf-download');
   const base = data.download_base || '/download/';
+  document.getElementById('ocr-original').href=base+'ocr-example.png';
   pdf.hidden = !hasForm;
   pdf.href = base + 'form.pdf';
   pdf.textContent = data.example_only ? '下载示例 PDF ↓' : '下载填写后 PDF ↓';
@@ -70,7 +71,7 @@ function show(data) {
   for (const file of data.files || []) {
     const tr = node('tr');
     const method=file.method.split('+').map(x=>methods[x]||x).join(' + ');
-    tr.append(node('td',file.file),node('td',`${types[file.type]||file.type} · ${method}`),node('td',file.status === 'success' ? '成功' : '未成功读取'));
+    tr.append(node('td',file.file),node('td',`${types[file.type]||file.type} · ${file.ocr_engine||method}`),node('td',file.status === 'success' ? '成功' : '未成功读取'));
     fileRows.append(tr);
   }
   const missing = document.getElementById('missing-panel'), missingRows = document.getElementById('missing-rows');
@@ -78,7 +79,7 @@ function show(data) {
   for (const item of data.missing || []) {
     const tr = node('tr'); tr.append(node('td',item.field_id),node('td',item.label),node('td',item.reason)); missingRows.append(tr);
   }
-  document.getElementById('clear-result').hidden = data.example_only;
+  document.getElementById('clear-result').hidden = data.example_only&&!data.protected_demo;
   result.hidden = false;
 }
 
@@ -90,7 +91,7 @@ button.addEventListener('click', async () => {
     if (!response.ok) throw new Error('demo unavailable');
     const data = await readServiceJson(response);
     show(data);
-    status.textContent = `处理完成 · ${data.pages} 页可编辑示例 PDF · OCR 图片识别成功`;
+    status.textContent = `处理完成 · ${data.pages} 页可编辑示例 PDF（公开示例不调用付费 OCR）`;
   } catch {
     status.textContent = '示例暂时无法运行，请稍后重试。';
   } finally {
@@ -107,7 +108,7 @@ async function initLocal() {
       document.getElementById('setup-panel').hidden=true;
       document.getElementById('mode-tag').textContent='在线测试上传';
       document.getElementById('intro').textContent='上传客户资料 ZIP，自动 OCR、提取信息、生成档案与原版可编辑 PDF。';
-      const privacyText=node('span','文件会发往 Render 服务器，仅用于虚构或已脱敏且获准上传的资料；真实客户敏感资料请先启动本机程序，再 ');
+      const privacyText=node('span','文件会发往 Render，图片和扫描页还会发往 DeepSeek OCR；仅用于虚构或已脱敏且获准上传的资料。真实客户敏感资料请先启动本机程序，再 ');
       const localLink=node('a','打开本机上传网页');localLink.href='http://127.0.0.1:8000/';privacyText.append(localLink,'。');
       document.getElementById('privacy-note').replaceChildren(node('strong','线上测试专用'),privacyText);
       document.getElementById('upload-shortcut').hidden=false;
@@ -116,6 +117,9 @@ async function initLocal() {
       document.getElementById('upload-description').textContent='只需上传一个 ZIP。系统读取压缩包里的 PDF、图片和 TXT，然后使用固定原版申请表输出结果。';
       document.getElementById('selected-files').textContent='线上合计不超过 12 MB，单份文件不超过 8 MB，ZIP 展开后最多 20 份、合计 24 MB。';
       document.getElementById('consent-wrap').hidden=false;
+      document.getElementById('ocr-provider-panel').hidden=false;
+      document.getElementById('ocr-provider-status').textContent=caps.commercial_ocr_configured?'DeepSeek OCR 已设置。普通文字 PDF 不消耗 OCR 调用；图片或扫描页按次/页收费。':'尚未设置 DEEPSEEK_API_KEY。请从 Render 的 Environment 添加你的密钥后部署；文字 PDF 仍可直接分析。';
+      document.getElementById('ocr-test-panel').hidden=false;
       document.getElementById('logout-button').hidden=false;
       status.textContent='先登录工作区，也可运行公开示例';
       showCloudLogin(!caps.authenticated);
@@ -146,6 +150,32 @@ function showCloudLogin(required) {
   document.getElementById('upload-panel').hidden=required;
 }
 
+async function waitForCloudJob(label) {
+  for(let i=0;i<360;i++){
+    await new Promise(resolve=>setTimeout(resolve,3000));
+    const res=await fetch('/api/job',{cache:'no-store'});
+    if(res.status===401){showCloudLogin(true);throw Error('会话已过期，请重新登录。');}
+    const job=await readServiceJson(res);
+    if(!res.ok)throw Error(job.error||'无法获取分析进度。');
+    if(job.status==='done')return job.result;
+    if(job.status==='failed')throw Error(job.error||'分析失败。');
+    label.textContent=`商业 OCR / 资料分析正在后台处理… 已等待 ${3*(i+1)} 秒（请勿重复提交）`;
+  }
+  throw Error('等待时间较长，请检查服务状态；不要重复提交正在识别的文件。');
+}
+
+document.getElementById('ocr-test-button').addEventListener('click',async()=>{
+  const testButton=document.getElementById('ocr-test-button'),label=document.getElementById('ocr-test-status');
+  testButton.disabled=analyzeButton.disabled=button.disabled=true;label.textContent='正在发送一张虚构图片给 DeepSeek…';
+  try{
+    const res=await fetch('/api/ocr-test',{method:'POST',headers:{'X-Bond-Consent':'synthetic-ocr','X-Bond-Async':'1'}});
+    let info=await readServiceJson(res);if(!res.ok)throw Error(info.error||'商业 OCR 测试失败。');
+    if(res.status===202)info=await waitForCloudJob(label);
+    show(info);label.textContent='DeepSeek OCR 识别成功。';result.scrollIntoView({behavior:'smooth'});
+  }catch(error){label.textContent=error.message||'商业 OCR 测试失败。';}
+  finally{testButton.disabled=analyzeButton.disabled=button.disabled=false;}
+});
+
 document.getElementById('login-form').addEventListener('submit', async event=>{
   event.preventDefault(); if(mode!=='cloud')return;
   const input=document.getElementById('access-password'), loginStatus=document.getElementById('login-status'), loginButton=document.getElementById('login-button');
@@ -169,7 +199,7 @@ form.addEventListener('submit', async event => {
   if (mode==='demo'||(mode==='local'&&!localToken)) return;
   const files = [...documentsInput.files];
   if (files.length!==1 || !files[0].name.toLowerCase().endsWith('.zip')) {uploadStatus.textContent = '请选择一个 ZIP 压缩包。'; return;}
-  if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准上云。';return;}
+  if(mode==='cloud'&&!document.getElementById('test-consent').checked){uploadStatus.textContent='请先确认资料已脱敏且获准发送至 Render 与 DeepSeek。';return;}
   if (files[0].size > (mode==='cloud'?11:39) * 1048576) {
     uploadStatus.textContent = '文件太多或合计大小超过限制，请分批上传。'; return;
   }
@@ -184,10 +214,11 @@ form.addEventListener('submit', async event => {
     for (const file of files) data.append('documents', file);
     data.append('role',document.getElementById('role').value);
     uploadStatus.textContent = `正在${mode==='cloud'?'服务器':'本机'}识别和分析，请耐心等待（图片 OCR 可能需要几十秒）…`;
-    const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':'test-only'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
+    const response = await fetch('/api/analyze',{method:'POST', headers:mode==='cloud'?{'X-Bond-Consent':'test-only','X-Bond-Async':'1'}:{'X-Bond-Token':localToken}, body:data, cache:'no-store'});
     if(mode==='cloud'&&response.status===401){showCloudLogin(true);document.getElementById('login-status').textContent='会话已到期，请重新登录。';throw Error('请重新登录。');}
-    const info = await readServiceJson(response);
+    let info = await readServiceJson(response);
     if (!response.ok) throw new Error(info.error || '分析失败，请重试。');
+    if(response.status===202)info=await waitForCloudJob(uploadStatus);
     show(info);
     uploadStatus.textContent = `分析完成 · ${info.successful}/${info.documents} 份资料 · ${info.elapsed_seconds} 秒。请下载需要保留的结果。`;
     result.scrollIntoView({behavior:'smooth',block:'start'});

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -24,14 +25,15 @@ class OnlineUploadTests(unittest.TestCase):
     def tearDown(self):
         ACCESS.clear();self.env.stop()
 
-    def call(self,path,method='GET',parts=(),login=None,origin=None,consent=True,cookie=True):
+    def call(self,path,method='GET',parts=(),login=None,origin=None,consent=True,cookie=True,async_request=False,ocr_test=False):
         result={}
         def start(status,headers):result.update(status=status,headers=dict(headers))
         ct,body=multipart(parts)
         if login is not None:
             ct,body='application/json',json.dumps({'password':login}).encode()
         environ={'REQUEST_METHOD':method,'PATH_INFO':path,'HTTP_HOST':self.host,'HTTP_ORIGIN':origin or 'https://'+self.host,
-                 'HTTP_COOKIE':self.cookie if cookie else '', 'HTTP_X_BOND_CONSENT':'test-only' if consent else '',
+                 'HTTP_COOKIE':self.cookie if cookie else '', 'HTTP_X_BOND_CONSENT':('synthetic-ocr' if ocr_test else 'test-only') if consent else '',
+                 'HTTP_X_BOND_ASYNC':'1' if async_request else '',
                  'CONTENT_LENGTH':str(len(body)),'CONTENT_TYPE':ct,'wsgi.input':io.BytesIO(body)}
         result['body']=b''.join(web.app(environ,start));return result
 
@@ -87,7 +89,8 @@ class OnlineUploadTests(unittest.TestCase):
 
     def test_sensitive_document_is_rejected_and_logout_revokes_session(self):
         self.login()
-        response=self.call('/api/analyze','POST',parts=self.zip_parts(('simulated.pdf',web.text_pdf(['SSN: 000-00-0000']))))
+        with patch('commercial_ocr.DeepSeekOCR._http',side_effect=AssertionError('text preflight must reject before external API')) as http:
+            response=self.call('/api/analyze','POST',parts=self.zip_parts(('simulated.pdf',web.text_pdf(['SSN: 000-00-0000']))));http.assert_not_called()
         self.assertEqual(response['status'],'400 Bad Request');self.assertIn('本机',json.loads(response['body'])['error'])
         self.assertEqual(self.call('/api/test-logout','POST')['status'],'200 OK')
         self.assertEqual(self.call('/api/analyze','POST',parts=self.zip_parts(('case.pdf',self.new_format())))['status'],'401 Unauthorized')
@@ -128,6 +131,32 @@ class OnlineUploadTests(unittest.TestCase):
         self.assertEqual(len(expand_files([('test.zip',bundle(10))],cloud_test=True)),10)
         with self.assertRaisesRegex(UploadError,'超过 20 份'):
             expand_files([('test.zip',bundle(21))],cloud_test=True)
+
+    def test_paid_ocr_only_after_login_with_confirmed_test_and_background_result(self):
+        from test_commercial_ocr import FAKE
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':'fictional-key-for-test'}),patch('commercial_ocr.DeepSeekOCR._http',return_value=FAKE) as http:
+            self.assertEqual(self.call('/api/ocr-test','POST',ocr_test=True)['status'],'401 Unauthorized')
+            http.assert_not_called();self.login()
+            self.assertEqual(self.call('/api/ocr-test','POST',ocr_test=True,consent=False)['status'],'400 Bad Request')
+            http.assert_not_called()
+            response=self.call('/api/ocr-test','POST',ocr_test=True,async_request=True)
+            self.assertEqual(response['status'],'202 Accepted')
+            for _ in range(100):
+                job=json.loads(self.call('/api/job')['body'])
+                if job['status']!='running':break
+                time.sleep(.05)
+            self.assertEqual(job['status'],'done',job);info=job['result'];self.assertTrue(info['ocr_demo']);self.assertEqual(http.call_count,1)
+            fields=PdfReader(io.BytesIO(self.call('/test-result/form.pdf')['body'])).get_fields()
+            self.assertEqual(fields['b008']['/V'],'Electronics retail')
+            self.assertEqual(self.call('/test-result/ocr-example.png')['headers']['Content-Type'],'image/png')
+            self.call('/api/clear','POST')
+
+    def test_image_upload_without_commercial_key_reports_configuration(self):
+        from demo_ocr import synthetic_image
+        self.login()
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':''}):
+            ans=self.call('/api/analyze','POST',parts=self.zip_parts(('profile.png',synthetic_image())))
+            self.assertEqual(ans['status'],'400 Bad Request');self.assertIn('DEEPSEEK_API_KEY',json.loads(ans['body'])['error'])
 
 
 if __name__=='__main__':unittest.main()

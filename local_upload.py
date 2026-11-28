@@ -273,17 +273,20 @@ def form_type(data, mapping):
         return None
 
 
+def reject_sensitive_text(text):
+    if re.search(r'(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)|(?im:^[ \t]*(?:password|密码|护照号|passport number|SSN)\s*[:：=]\s*\S+)',text):
+        raise UploadError('检测到可能的敏感身份或密码信息，请改用本机上传或在上传前彻底脱敏。')
+    if any(not m.group().startswith('00-') for m in re.finditer(r'(?<!\d)\d{2}-\d{7}(?!\d)',text)):
+        raise UploadError('检测到可能的完整税号，请在本机处理或先脱敏。')
+
+
 def reject_sensitive_online(documents):
     # This is an additional conservative check, not a substitute for the uploader's
     # permission or de-identification. Test data must be non-sensitive before upload.
     for d in documents:
         if d.kind in ('ssn_record', 'passport', 'driver_license', 'portrait'):
             raise UploadError('线上只允许脱敏或虚构测试资料；证件类文件请在本机处理。')
-        t = d.text
-        if re.search(r'(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)|(?im:^[ \t]*(?:password|密码|护照号|passport number|SSN)\s*[:：=]\s*\S+)',t):
-            raise UploadError('检测到可能的敏感身份或密码信息，请改用本机上传或在上传前彻底脱敏。')
-        if any(not m.group().startswith('00-') for m in re.finditer(r'(?<!\d)\d{2}-\d{7}(?!\d)',t)):
-            raise UploadError('检测到可能的完整税号，请在本机处理或先脱敏。')
+        reject_sensitive_text(d.text)
 
 
 def reject_sensitive_filenames(items):
@@ -292,6 +295,25 @@ def reject_sensitive_filenames(items):
         filename=PurePosixPath(name).name
         if classify(filename) in ('ssn_record','passport','driver_license','portrait') or re.search(r'身份证|身份信息|证件|密码|social[ _-]*security|passport|password|id[ _-]*card',filename,re.I):
             raise UploadError('ZIP 中包含可能的证件或敏感身份资料。请不要上传到 Render，请使用本机网页处理。')
+
+
+def preflight_readable_text(items):
+    """Check all locally readable text before making any paid/third-party OCR call."""
+    for name,data in items:
+        ext=PurePosixPath(name).suffix.lower()
+        if ext=='.txt':
+            for encoding in ('utf-8-sig','gb18030'):
+                try:text=data.decode(encoding);break
+                except UnicodeError:continue
+            else:continue
+            reject_sensitive_text(text)
+        elif ext=='.pdf' and reasonable_document(name,data,True):
+            try:
+                with fitz.open(stream=data,filetype='pdf') as pdf:
+                    text='\n'.join(page.get_text() for page in pdf)
+            except Exception:
+                continue
+            reject_sensitive_text(text)
 
 
 def analyze(uploads, role, cloud_test=False):
@@ -303,8 +325,8 @@ def analyze(uploads, role, cloud_test=False):
     documents = []
     started = time.perf_counter()
     if cloud_test:
-        from demo_ocr import make_cpu_ocr
-        reader = LocalReader(ocr_factory=make_cpu_ocr)
+        from commercial_ocr import DeepSeekOCR, ENGINE, ERRORS
+        reader = LocalReader(image_ocr=DeepSeekOCR().recognize,ocr_engine=ENGINE)
     else:
         reader = LocalReader()
     warnings=[]
@@ -312,6 +334,7 @@ def analyze(uploads, role, cloud_test=False):
     expanded=expand_files(uploads,cloud_test)
     if cloud_test:
         reject_sensitive_filenames(expanded)
+        preflight_readable_text(expanded)
         # Text/ordinary PDF inputs are checked before image OCR, avoiding expensive
         # recognition when a test packet is already known to contain sensitive data.
         expanded.sort(key=lambda item: 0 if PurePosixPath(item[0]).suffix.lower() in ('.txt','.pdf') else 1)
@@ -330,6 +353,8 @@ def analyze(uploads, role, cloud_test=False):
             continue
         doc=reader.read(name,data,None)
         if cloud_test:
+            if doc.error in ERRORS:
+                raise UploadError(ERRORS[doc.error])
             reject_sensitive_online([doc])
         documents.append(doc)
     if not any(d.status == 'success' for d in documents):

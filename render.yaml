@@ -3,16 +3,14 @@ services:
     name: customs-bond-agent
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements-web.txt && pip install --no-deps -r requirements-ocr-engine.txt && python demo_ocr.py
-    startCommand: gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 120 web:app
+    buildCommand: pip install -r requirements-web.txt && python demo_ocr.py
+    startCommand: gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 240 web:app
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
         value: '3.12.12'
-      - key: OMP_NUM_THREADS
-        value: '1'
-      - key: OPENBLAS_NUM_THREADS
-        value: '1'
+      - key: DEEPSEEK_API_KEY
+        sync: false
       - key: BOND_TEST_UPLOAD_PASSWORD
         generateValue: true
       - key: BOND_TEST_UPLOAD_ORIGIN

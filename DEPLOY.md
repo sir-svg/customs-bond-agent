@@ -9,7 +9,7 @@ python -m pip install -r requirements.txt
 python web.py
 ```
 
-打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。部署版处理 3 份虚构的文字资料及 1 张程序生成的虚构图片，使用本地于服务器的 RapidOCR/ONNX 模型进行真实 OCR，填入 b008 后生成 11 页可编辑 PDF。真实客户文件仍然只在你的电脑本机处理。
+打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，可以上传客户资料自动分析，也可以点击 **运行虚构示例**。Windows 用户可双击 `run_local_web.cmd` 启动并自动打开浏览器。Render 公开示例使用 3 份虚构文字资料，不触发商业 OCR 费用；登录后可点击「测试 DeepSeek OCR」识别一张虚构图片。真实客户文件仍然只能在本机处理。
 
 ## 放入 GitHub
 
@@ -27,12 +27,12 @@ python web.py
 |---|---|
 | Runtime | Python |
 | Instance Type | Free |
-| Build Command | `pip install -r requirements-web.txt && pip install --no-deps -r requirements-ocr-engine.txt && python demo_ocr.py` |
-| Start Command | `gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 120 web:app` |
+| Build Command | `pip install -r requirements-web.txt && python demo_ocr.py` |
+| Start Command | `gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT --timeout 240 web:app` |
 | Health Check Path | `/healthz` |
-| Environment | `PYTHON_VERSION=3.12.12`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` |
+| Environment | `PYTHON_VERSION=3.12.12`，另在 Render 设置私密变量 `DEEPSEEK_API_KEY` |
 
-OCR 模型权重随 `rapidocr-onnxruntime==1.4.4` 安装包提供，构建时 `demo_ocr.py` 会真正运行一次 OCR、识别虚构图片并校验字段 b008。先单独安装兼容的 `opencv-python-headless` 作为服务器专用版本，再用 `--no-deps` 安装 OCR 包，避免两个 OpenCV 包冲突；其余依赖已列入 requirements-web.txt。部署完成后点「运行虚构示例」可看到 OCR 原图下载和图片字段来源。免费实例的实际耗时和内存仍需在 Render 上验证；不要为了演示自动升级付费实例。
+Render 不再安装自部署 OCR 的 ONNX 模型或 OpenCV。构建检查只验证商业适配器和固定 PDF 模板，不发送付费请求。在服务 Environment 点击添加变量：键 `DEEPSEEK_API_KEY`，值为你在 DeepSeek 平台取得的密钥（不要分享或提交 GitHub）；保存并部署后，登录网页点击「测试 DeepSeek OCR（1 张虚构图片）」，这会实际调用官方 OCR API，可能产生费用。普通文字 PDF 不调用商业接口。仅上传已授权发送至 Render 和 DeepSeek 的脱敏测试文件。接口按页收费，具体以 [DeepSeek OCR 官方文档](https://api-docs.deepseek.com/guides/ocr/) 为准。
 
 GitHub 仓库是私有的，并不意味着 Render 演示网址也是私有的。因此公开示例不接收上传，在线测试上传需要访问密码。Blueprint 的 `generateValue: true` 会为 `BOND_TEST_UPLOAD_PASSWORD` 自动生成随机密码。部署后在服务的 Environment 页面查看并复制密码，回网页登录（请勿公开密码）。使用服务原始 `onrender.com` HTTPS 网址；会话 20 分钟到期，单次测试工作区只允许一个会话。免费服务闲置后可能需要等待启动。若手动创建 Web Service 而非 Blueprint，须手动添加至少 16 位随机的 `BOND_TEST_UPLOAD_PASSWORD` 才会显示线上上传入口；密码应保存在 Render 的环境配置中。
 

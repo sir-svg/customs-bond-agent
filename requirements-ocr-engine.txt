@@ -1,3 +1,0 @@
-# Install this package with --no-deps on Render: requirements-web.txt provides
-# its dependencies and substitutes the server-friendly headless OpenCV wheel.
-rapidocr-onnxruntime==1.4.4

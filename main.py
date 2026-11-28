@@ -156,6 +156,7 @@ class PageText:
     number: int | None
     lines: list[Line]
     method: str
+    ocr_engine: str | None = None
 
     @property
     def text(self):
@@ -199,7 +200,7 @@ class Document:
                   'elapsed_seconds': round(self.elapsed, 3), 'status': self.status,
                   'pages': len(self.pages), 'recognized_lines': sum(len(p.lines) for p in self.pages)}
         if any('OCR' in m for m in methods):
-            result['ocr_engine'] = 'RapidOCR (local ONNX)'
+            result['ocr_engine'] = '+'.join(sorted({p.ocr_engine or 'RapidOCR (local ONNX)' for p in self.pages if p.method=='OCR'}))
         if self.error:
             result['error'] = self.error
         return result
@@ -277,12 +278,17 @@ def classify(name: str, text: str = '') -> str:
 
 
 class LocalReader:
-    def __init__(self, ocr_factory=None):
+    def __init__(self, ocr_factory=None, image_ocr=None, ocr_engine=None):
         self.ocr = None
         self.ocr_factory = ocr_factory
+        self.image_ocr=image_ocr
+        self.ocr_engine=ocr_engine
 
     def ocr_image(self, image, page_no=None) -> PageText:
         from PIL import Image, ImageOps
+        if self.image_ocr is not None:
+            # Commercial adapters accept PIL images, no NumPy/ONNX/OpenCV import.
+            return PageText(page_no,self.image_ocr(image),'OCR',self.ocr_engine)
         import numpy as np
         from rapidocr_onnxruntime import RapidOCR
         if self.ocr is None:
@@ -351,7 +357,7 @@ class LocalReader:
         except Exception as exc:
             doc.status = 'failed'
             # No exception message, document text, password or identity number in logs.
-            doc.error = error or type(exc).__name__
+            doc.error = error or getattr(exc,'public_code',None) or type(exc).__name__
         finally:
             doc.elapsed = time.perf_counter() - started
         return doc

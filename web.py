@@ -24,6 +24,7 @@ from fixed_template import read_template, TEMPLATE_LABEL
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / 'static'
 LOCK = Lock()
+DEMO_LOCK = Lock()
 CACHE = None
 LOCAL_UPLOAD = False
 LOCAL_TOKEN = secrets.token_urlsafe(32)
@@ -124,20 +125,28 @@ def write_demo_template(path: Path):
         writer.write(out)
 
 
-def make_demo(day: str):
+def make_demo(day: str, image_reader=None):
     from demo_ocr import recognize_demo_image
     from local_upload import explicit_fields
 
     reader = LocalReader()
     docs = [reader.read(name, data, None) for name, data in synthetic_input()]
-    image_doc, sample_image = recognize_demo_image()
-    docs.append(image_doc)
+    sample_image=None
+    if image_reader:
+        from commercial_ocr import ERRORS
+        from local_upload import UploadError
+        image_doc,sample_image=recognize_demo_image(image_reader)
+        if image_doc.error in ERRORS:raise UploadError(ERRORS[image_doc.error])
+        if image_doc.status!='success' or not any(p.method=='OCR' and p.lines for p in image_doc.pages):
+            raise UploadError('商业 OCR 未能识别测试图片，请检查服务接口。')
+        docs.append(image_doc)
     args = argparse.Namespace(import_role='Importer', include_ssn=False, confirm_signer=False, run_date=day)
     archive = build_archive(docs, args)
     mapping = load_mapping(ROOT / 'field_mapping.json')
     explicit_fields(archive, docs, mapping)
-    if archive.value('company.business_activity') != 'Electronics retail':
-        raise RuntimeError('Synthetic OCR field failed verification')
+    if image_reader and archive.value('company.business_activity') != 'Electronics retail':
+        from local_upload import UploadError
+        raise UploadError('商业 OCR 返回了文字，但未能准确确认样例字段，请检查识别质量。')
     # The Windows application sandbox can reject atomic rename in its redirected TEMP directory.
     temp_root = os.environ.get('BOND_DEMO_TMP') or (ROOT if os.name == 'nt' else None)
     with TemporaryDirectory(prefix='.bond-demo-', dir=temp_root) as temp:
@@ -150,13 +159,14 @@ def make_demo(day: str):
         'example_only': True, 'pages': mapping['template_pages'], 'fields': mapping['template_fields'],
         'documents': len(docs), 'filled': len(filled), 'empty': len(empty),
         'derived': sum(x['derived'] for x in filled), 'rows': rows,
-        'files': [d.metadata() for d in docs], 'ocr_demo': True, 'template_source':TEMPLATE_LABEL,
+        'files': [d.metadata() for d in docs], 'ocr_demo': bool(image_reader), 'template_source':TEMPLATE_LABEL,
     }
-    return info, {
+    outputs={
         'form.pdf': pdf_bytes, 'filled.json': json_bytes(filled),
         'empty.json': json_bytes(empty), 'company_profile.json': json_bytes(archive.safe_copy()),
-        'ocr-example.png': sample_image,
     }
+    if sample_image is not None:outputs['ocr-example.png']=sample_image
+    return info,outputs
 
 
 def json_bytes(value):
@@ -166,7 +176,7 @@ def json_bytes(value):
 def get_demo():
     global CACHE
     day = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
-    with LOCK:
+    with DEMO_LOCK:
         if CACHE is None or CACHE[0] != day:
             CACHE = (day, *make_demo(day))
         return CACHE[1:]
@@ -190,11 +200,18 @@ def app(environ, start_response):
     if LOCAL_UPLOAD and host not in (f'127.0.0.1:{os.environ.get("PORT", "8000")}', f'localhost:{os.environ.get("PORT", "8000")}'):
         return respond('403 Forbidden', 'text/plain; charset=utf-8', b'Local access only.')
     from cloud_access import ACCESS, cloud_config, valid_origin, session_cookie
+    from cloud_jobs import JOBS
+    from commercial_ocr import configured as commercial_configured
     online_origin, cloud_status = cloud_config() if not LOCAL_UPLOAD else (None,'local')
     online_session = ACCESS.authorized(environ) if online_origin else None
     if route == '/api/capabilities' and method in ('GET', 'HEAD'):
-        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session), 'cloud_config_status':cloud_status}))
-    if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear') and method=='POST':
+        return respond('200 OK', 'application/json; charset=utf-8', json_bytes({'local_upload': LOCAL_UPLOAD, 'token': LOCAL_TOKEN if LOCAL_UPLOAD else None,'cloud_test_upload': bool(online_origin), 'authenticated': bool(online_session), 'cloud_config_status':cloud_status,'ocr_provider':'local' if LOCAL_UPLOAD else 'deepseek','commercial_ocr_configured':commercial_configured() if not LOCAL_UPLOAD else False}))
+    if online_origin and route=='/api/job' and method=='GET':
+        if not online_session:return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'请重新登录。'}))
+        job=JOBS.get(online_session)
+        if not job:return respond('404 Not Found','application/json; charset=utf-8',json_bytes({'error':'未找到当前分析任务。'}))
+        return respond('200 OK','application/json; charset=utf-8',json_bytes(job))
+    if online_origin and route in ('/api/test-login','/api/test-logout','/api/analyze','/api/clear','/api/ocr-test') and method=='POST':
         if not valid_origin(environ,online_origin):
             return respond('403 Forbidden','application/json; charset=utf-8',json_bytes({'error':'请求来源不正确，请使用服务的 HTTPS 网页。'}))
         if route=='/api/test-login':
@@ -205,13 +222,50 @@ def app(environ, start_response):
         if not online_session:
             return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'请先输入访问密码，或在会话到期后重新登录。'}))
         if route=='/api/test-logout':
+            JOBS.clear(online_session)
             ACCESS.clear()
             return respond('200 OK','application/json; charset=utf-8',json_bytes({'ok':True}),[('Set-Cookie',session_cookie(''))])
         if route=='/api/clear':
+            JOBS.clear(online_session)
             ACCESS.delete_results(online_session)
             return respond('200 OK','application/json; charset=utf-8',json_bytes({'cleared':True}))
+        if route=='/api/ocr-test':
+            if environ.get('HTTP_X_BOND_CONSENT')!='synthetic-ocr':
+                return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':'请点击商业 OCR 测试按钮确认一次接口调用。'}))
+            if environ.get('HTTP_X_BOND_ASYNC')=='1':
+                from commercial_ocr import DeepSeekOCR, ENGINE
+                def test_action():
+                    day=datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+                    info,files=make_demo(day,LocalReader(image_ocr=DeepSeekOCR(max_calls=1).recognize,ocr_engine=ENGINE))
+                    info['protected_demo']=True
+                    return info,files
+                if not JOBS.start(online_session,test_action,LOCK):return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料。'}))
+                return respond('202 Accepted','application/json; charset=utf-8',json_bytes({'status':'running'}))
+            if not LOCK.acquire(blocking=False):
+                return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务正在处理其他资料，请稍后重试。'}))
+            try:
+                from local_upload import UploadError
+                from commercial_ocr import DeepSeekOCR, ENGINE
+                day=datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+                info,files=make_demo(day,LocalReader(image_ocr=DeepSeekOCR(max_calls=1).recognize,ocr_engine=ENGINE))
+                if not ACCESS.put(online_session,files):
+                    return respond('401 Unauthorized','application/json; charset=utf-8',json_bytes({'error':'会话已过期，请重新登录。'}))
+                info.update({'download_base':'/test-result/','downloads':list(files),'protected_demo':True})
+                return respond('200 OK','application/json; charset=utf-8',json_bytes(info))
+            except UploadError as e:
+                return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':str(e)}))
+            except Exception:
+                return respond('500 Internal Server Error','application/json; charset=utf-8',json_bytes({'error':'商业 OCR 测试失败，请检查接口配置。'}))
+            finally:
+                LOCK.release()
         if environ.get('HTTP_X_BOND_CONSENT')!='test-only':
             return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':'请确认资料均为虚构或已脱敏且获准上传服务器。'}))
+        if environ.get('HTTP_X_BOND_ASYNC')=='1':
+            from local_upload import UploadError, analyze, parse_multipart
+            try:uploads,role=parse_multipart(environ,cloud_test=True)
+            except UploadError as e:return respond('400 Bad Request','application/json; charset=utf-8',json_bytes({'error':str(e)}))
+            if not JOBS.start(online_session,lambda:analyze(uploads,role,cloud_test=True),LOCK):return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料。'}))
+            return respond('202 Accepted','application/json; charset=utf-8',json_bytes({'status':'running'}))
         if not LOCK.acquire(blocking=False):
             return respond('409 Conflict','application/json; charset=utf-8',json_bytes({'error':'服务器正在处理另一份资料，请稍后重试。'}))
         try:
@@ -232,8 +286,8 @@ def app(environ, start_response):
         if not online_session:
             return respond('401 Unauthorized','text/plain; charset=utf-8',b'Login required.')
         name=route.removeprefix('/test-result/')
-        if name in {'form.pdf','filled.json','empty.json','company_profile.json','analysis.json'} and (data:=ACCESS.get(online_session,name)) is not None:
-            mime='application/pdf' if name.endswith('.pdf') else 'application/json; charset=utf-8'
+        if name in {'form.pdf','filled.json','empty.json','company_profile.json','analysis.json','ocr-example.png'} and (data:=ACCESS.get(online_session,name)) is not None:
+            mime='application/pdf' if name.endswith('.pdf') else 'image/png' if name.endswith('.png') else 'application/json; charset=utf-8'
             return respond('200 OK',mime,data,[('Content-Disposition',f'attachment; filename="{name}"')])
         return respond('404 Not Found','text/plain; charset=utf-8',b'Result expired or cleared.')
     if route in ('/api/analyze', '/api/clear') and LOCAL_UPLOAD and method == 'POST':
@@ -274,7 +328,7 @@ def app(environ, start_response):
         return respond('200 OK', mime + '; charset=utf-8', (STATIC / filename).read_bytes())
     if route == '/api/demo':
         return respond('200 OK', 'application/json; charset=utf-8', json_bytes(get_demo()[0]))
-    downloads = {'form.pdf', 'filled.json', 'empty.json', 'company_profile.json', 'ocr-example.png'}
+    downloads = {'form.pdf', 'filled.json', 'empty.json', 'company_profile.json'}
     if route.startswith('/download/') and (name := route.removeprefix('/download/')) in downloads:
         mime = 'application/pdf' if name.endswith('.pdf') else 'image/png' if name.endswith('.png') else 'application/json; charset=utf-8'
         return respond('200 OK', mime, get_demo()[1][name], [('Content-Disposition', f'attachment; filename="demo-{name}"')])

@@ -33,7 +33,9 @@
     </section>
     <section id="upload-panel" class="upload-panel" aria-labelledby="upload-heading" hidden>
       <p class="eyebrow" id="upload-mode">本机处理</p><h2 id="upload-heading">上传客户资料</h2>
-      <p class="hint" id="upload-description">文件只发送到本机服务，不会发送到 Render。选择资料后可自动识别；若同时选择空白模板，还会生成填写后的 PDF。</p>
+      <p class="hint" id="upload-description">文件只发送到本机服务，不会发送到 Render。选择资料后自动识别并输出 PDF。</p>
+      <div id="ocr-provider-panel" class="note" hidden><strong>商业 OCR</strong><span id="ocr-provider-status"></span></div>
+      <div id="ocr-test-panel" class="actions" hidden><button type="button" id="ocr-test-button">测试 DeepSeek OCR（1 张虚构图片）</button><p id="ocr-test-status" role="status"></p></div>
       <form id="upload-form">
         <label for="documents">客户资料 ZIP <span class="required">必选</span></label>
         <input type="file" id="documents" required accept=".zip,application/zip,application/x-zip-compressed">
@@ -41,7 +43,7 @@
         <p class="hint"><strong>输出模板已内置：</strong>原版 Customs Bond 申请表，11 页、166 个可编辑字段，不需要上传 PDF 模板。</p>
         <label for="role">已确认的申请角色 <span class="optional">选填</span></label>
         <select id="role"><option value="">尚未确认，留空</option><option value="Importer">Importer（进口商）</option><option value="Broker">Broker（报关行）</option><option value="Warehouse">Warehouse（仓库）</option><option value="Carrier">Carrier（承运人）</option><option value="Other">Other（其他）</option></select>
-        <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"> 我确认所有文件均为虚构或已彻底脱敏且获准传到 Render，不含真实证件、完整税号、密码等敏感信息。</label>
+        <label class="consent" id="consent-wrap" hidden><input type="checkbox" id="test-consent"> 我确认所有文件均为虚构或已彻底脱敏，获准传到 Render 及 DeepSeek 商业 OCR，不含真实证件、完整税号、密码等敏感信息；图片或扫描页可能产生 OCR 费用。</label>
         <div class="actions"><button type="submit" id="analyze-button">开始自动分析 →</button><p role="status" id="upload-status" aria-live="polite"></p></div>
       </form>
       <button type="button" id="logout-button" class="secondary" hidden>退出在线测试工作区</button>
@@ -50,7 +52,7 @@
       <div class="section-head"><div><p class="eyebrow">运行结果</p><h2 id="result-heading">填写记录</h2></div><a class="download" id="pdf-download" href="/download/form.pdf" download>下载 PDF ↓</a></div>
       <div class="stats" id="stats" aria-label="结果统计"></div>
       <p id="template-source" class="hint" hidden></p><ul id="analysis-warnings" hidden></ul>
-      <aside id="ocr-evidence" class="note" hidden><strong>OCR 实际运行</strong><span>这一轮使用 RapidOCR 识别虚构图片，将经营业务写入 b008。<a href="/download/ocr-example.png" download>下载识别原图 ↓</a></span></aside>
+      <aside id="ocr-evidence" class="note" hidden><strong>OCR 实际运行</strong><span>这一轮使用 DeepSeek 商业 OCR 识别虚构图片，将经营业务写入 b008。<a id="ocr-original" href="/test-result/ocr-example.png" download>下载识别原图 ↓</a></span></aside>
       <ul class="files" id="report-links" aria-label="下载报告">
         <li><a href="/download/filled.json" download>已填报告 ↓</a></li>
         <li><a href="/download/empty.json" download>留空原因 ↓</a></li>
